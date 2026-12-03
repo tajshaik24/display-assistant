@@ -4,11 +4,11 @@ import OSLog
 import SwiftUI
 
 /// Puts a working slider over Control Center's Sound and Display sliders when macOS greys them out
-/// because the sound output, or the display Control Center is on, is a monitor only the app can adjust.
+/// because the sound output, or a display, is a monitor only the app can adjust.
 ///
 /// Control Center is found through Accessibility, by the identifiers it gives its sliders, so this works
 /// in any language. It is checked a few times a second while closed, and followed every frame while
-/// open, since its modules animate as they open and expand. Off unless switched on in the panel's settings.
+/// open. Off unless switched on in the panel's settings.
 @MainActor
 final class ControlCenterOverlay {
     static let shared = ControlCenterOverlay()
@@ -19,17 +19,26 @@ final class ControlCenterOverlay {
     private static let trackingInterval: TimeInterval = 1.0 / 60
     /// While open, the tree is searched again this often, to catch a module expanding or the output changing.
     private static let rescanEvery = 15
+    /// About as long as Control Center takes to expand or collapse a module.
+    private static let settleDelay: Duration = .milliseconds(450)
 
-    private static let sliderIDs: [DisplayModel.Control: String] = [
-        .volume: "controlcenter-volume-slider",
-        .brightness: "controlcenter-display-brightness-slider",
+    /// Identifier prefixes: the expanded Display view numbers its sliders, one per display
+    /// (`controlcenter-display-brightness-slider-3`).
+    private static let sliderPrefixes: [(prefix: String, control: DisplayModel.Control)] = [
+        ("controlcenter-volume-slider", .volume),
+        ("controlcenter-display-brightness-slider", .brightness),
     ]
+    /// The expanded Display view groups each display's controls under `controlcenter-display-<name>`.
+    private static let displayGroupPrefix = "controlcenter-display-"
+    /// Only present in Edit Controls mode, where modules are dragged around and the overlay must stay out.
+    private static let editModeID = "controlcenter-resize-grabber"
 
     fileprivate static let log = Logger(subsystem: "com.tajshaik.DisplayAssistant", category: "ControlCenter")
 
     /// A slider found in Control Center, the buttons macOS shows either side of it while it is disabled,
     /// and the display the app would drive in its place.
     private struct Tracked {
+        let control: DisplayModel.Control
         let slider: AXUIElement
         let lower: AXUIElement?
         let higher: AXUIElement?
@@ -42,25 +51,20 @@ final class ControlCenterOverlay {
     private var timer: Timer?
     private var isTracking = false
     private var ticks = 0
-    private var tracked: [DisplayModel.Control: Tracked] = [:]
+    /// Keyed by the slider's identifier, numbered if Control Center repeats one.
+    private var tracked: [String: Tracked] = [:]
+    private var overlays: [String: SliderOverlay] = [:]
     /// Set when a tracked slider has gone away (a module expanded or collapsed), to find its replacement at once.
     private var needsRescan = false
     /// The value last given to each of Control Center's sliders, so it is moved once per change rather
     /// than chased: it animates, and re-setting it every frame makes it loop.
-    private var followed: [DisplayModel.Control: (slider: AXUIElement, value: Double)] = [:]
-    private var followCount = 0
-    private var lastSliderSummary = ""
-    /// Where each slider was last seen, when it last moved, and which have been placed since Control Center
-    /// opened: the first placement is immediate, later ones wait for the animation.
-    private var lastLayout: [DisplayModel.Control: RowLayout] = [:]
-    private var settleUntil: [DisplayModel.Control: ContinuousClock.Instant] = [:]
+    private var followed: [String: (slider: AXUIElement, value: Double)] = [:]
+    /// Where each slider was last seen and when it last moved. A control's first placement since Control
+    /// Center opened is immediate; later ones (a module expanding) wait for the animation.
+    private var lastLayout: [String: RowLayout] = [:]
+    private var settleUntil: [String: ContinuousClock.Instant] = [:]
     private var placed: Set<DisplayModel.Control> = []
-    /// About as long as Control Center takes to expand or collapse a module.
-    private static let settleDelay: Duration = .milliseconds(450)
-    private lazy var overlays: [DisplayModel.Control: SliderOverlay] = [
-        .volume: SliderOverlay(control: .volume),
-        .brightness: SliderOverlay(control: .brightness),
-    ]
+    private var lastSummary = ""
 
     private var isEnabled: Bool { UserDefaults.standard.bool(forKey: Self.enabledKey) }
 
@@ -90,15 +94,15 @@ final class ControlCenterOverlay {
         }
         if ticks % Self.rescanEvery == 0 || needsRescan { rescan(windows) }
         ticks += 1
-        for control in DisplayModel.Control.allCases { update(control) }
+        for (key, overlay) in overlays {
+            if let tracked = tracked[key] { update(key, tracked, overlay) } else { overlay.hide() }
+        }
     }
 
     private func stopTracking() {
         isTracking = false
         tracked = [:]
-        Self.log.notice("Control Center closed; its sliders were moved \(self.followCount, privacy: .public) times")
         followed = [:]
-        followCount = 0
         lastLayout = [:]
         settleUntil = [:]
         placed = []
@@ -119,74 +123,73 @@ final class ControlCenterOverlay {
     // MARK: - Finding the sliders
 
     private func rescan(_ windows: [AXUIElement]) {
-        var found: [String: (element: AXUIElement, window: AXUIElement)] = [:]
-        var sliders: [String] = []
+        needsRescan = false
+        var found: [(key: String, control: DisplayModel.Control, slider: AXUIElement, window: AXUIElement)] = []
+        var isEditing = false
         for window in windows {
             AX.walk(window, maxDepth: 8) { element in
-                let id: String? = AX.attribute(element, kAXIdentifierAttribute)
-                if let id, Self.sliderIDs.values.contains(id), found[id] == nil {
-                    found[id] = (element, window)
+                guard let id: String = AX.attribute(element, kAXIdentifierAttribute) else { return true }
+                if id == Self.editModeID { isEditing = true }
+                if let match = Self.sliderPrefixes.first(where: { id.hasPrefix($0.prefix) }) {
+                    let repeats = found.filter { $0.key == id || $0.key.hasPrefix(id + "#") }.count
+                    found.append((repeats == 0 ? id : "\(id)#\(repeats)", match.control, element, window))
                 }
-                if AX.attribute(element, kAXRoleAttribute) == kAXSliderRole as String {
-                    let enabled: Bool? = AX.attribute(element, kAXEnabledAttribute)
-                    let description: String = AX.attribute(element, kAXDescriptionAttribute) ?? ""
-                    sliders.append("\(id ?? "no id") (\(description), enabled: \(enabled.map(String.init) ?? "?"))")
-                }
-                return true
+                return !isEditing
             }
         }
-        // Control Center's top-level items, to tell its views apart (Edit mode, an expanded module).
-        var items: [String] = []
-        for window in windows {
-            let roots: [AXUIElement] = AX.attribute(window, kAXChildrenAttribute) ?? []
-            for root in roots {
-                let children: [AXUIElement] = AX.attribute(root, kAXChildrenAttribute) ?? []
-                items += children.map { child in
-                    let role: String = AX.attribute(child, kAXRoleAttribute) ?? "?"
-                    let id: String? = AX.attribute(child, kAXIdentifierAttribute)
-                    let description: String? = AX.attribute(child, kAXDescriptionAttribute)
-                    return "\(role) \(id ?? description ?? "")"
-                }
-            }
-        }
-        logSliders(sliders + ["items: " + items.joined(separator: ", ")], found: found)
+        if isEditing { found = [] }
+
         tracked = [:]
-        needsRescan = false
-        for (control, id) in Self.sliderIDs {
-            guard let (slider, window) = found[id] else { continue }
-            let (lower, higher) = rowButtons(beside: slider)
+        for item in found {
+            let (lower, higher) = rowButtons(beside: item.slider)
             var settable = DarwinBoolean(false)
-            let canFollow = AXUIElementIsAttributeSettable(slider, kAXValueAttribute as CFString, &settable) == .success
+            let canFollow = AXUIElementIsAttributeSettable(item.slider, kAXValueAttribute as CFString, &settable) == .success
                 && settable.boolValue
-            tracked[control] = Tracked(
-                slider: slider, lower: lower, higher: higher,
-                target: target(for: control, in: window), canFollow: canFollow
+            tracked[item.key] = Tracked(
+                control: item.control, slider: item.slider, lower: lower, higher: higher,
+                target: target(for: item.control, slider: item.slider, in: item.window), canFollow: canFollow
             )
+            if overlays[item.key] == nil { overlays[item.key] = SliderOverlay(control: item.control) }
         }
+        logSummary(isEditing: isEditing)
     }
 
-    /// Notes the sliders Control Center shows whenever they change, to see why one isn't covered.
-    private func logSliders(_ sliders: [String], found: [String: (element: AXUIElement, window: AXUIElement)]) {
-        let targets = Self.sliderIDs.map { control, id in
-            "\(control): \(found[id].map { target(for: control, in: $0.window)?.name ?? "no display" } ?? "not found")"
-        }
-        let summary = (sliders + targets.sorted()).joined(separator: "; ")
-        guard summary != lastSliderSummary else { return }
-        lastSliderSummary = summary
-        Self.log.notice("Control Center sliders: \(summary, privacy: .public)")
+    /// Notes what was found whenever it changes, to see why a slider isn't covered.
+    private func logSummary(isEditing: Bool) {
+        let sliders = tracked.keys.sorted().map { "\($0) → \(tracked[$0]?.target?.name ?? "none")" }
+        let summary = isEditing ? "editing" : sliders.joined(separator: ", ")
+        guard summary != lastSummary else { return }
+        lastSummary = summary
+        Self.log.notice("Control Center: \(summary, privacy: .public)")
     }
 
-    /// The display the app would drive for `control`: where the sound goes, or the display Control Center is on.
-    private func target(for control: DisplayModel.Control, in window: AXUIElement) -> DisplayModel? {
+    /// The display the app would drive: where the sound goes; for brightness, the display the slider's group
+    /// is named after in the expanded view, or else the one Control Center is open on.
+    private func target(for control: DisplayModel.Control, slider: AXUIElement, in window: AXUIElement) -> DisplayModel? {
         switch control {
         case .volume:
             return store.soundOutputDisplay()
         case .brightness:
+            if let name = displayGroupName(above: slider) {
+                return store.display(named: name).flatMap { $0.controlsDirectly(.brightness) ? $0 : nil }
+            }
             guard let frame = AX.frame(of: window).map(Self.cocoaRect),
                   let screen = NSScreen.containing(CGPoint(x: frame.midX, y: frame.maxY - 1))
             else { return nil }
             return store.displays.first { $0.screen == screen && $0.controlsDirectly(.brightness) }
         }
+    }
+
+    private func displayGroupName(above slider: AXUIElement) -> String? {
+        var element: AXUIElement? = AX.attribute(slider, kAXParentAttribute)
+        for _ in 0..<6 {
+            guard let current = element else { return nil }
+            if let id: String = AX.attribute(current, kAXIdentifierAttribute), id.hasPrefix(Self.displayGroupPrefix) {
+                return String(id.dropFirst(Self.displayGroupPrefix.count))
+            }
+            element = AX.attribute(current, kAXParentAttribute)
+        }
+        return nil
     }
 
     /// The buttons macOS shows either side of a disabled slider (a small and a large speaker or sun).
@@ -210,9 +213,8 @@ final class ControlCenterOverlay {
 
     // MARK: - Placing the overlays
 
-    private func update(_ control: DisplayModel.Control) {
-        guard let overlay = overlays[control] else { return }
-        guard let tracked = tracked[control], let display = tracked.target else {
+    private func update(_ key: String, _ tracked: Tracked, _ overlay: SliderOverlay) {
+        guard let display = tracked.target else {
             overlay.hide()
             return
         }
@@ -222,26 +224,27 @@ final class ControlCenterOverlay {
             // The slider was replaced, as happens when its module expands or collapses.
             overlay.hide()
             needsRescan = true
-            lastLayout[control] = nil
+            lastLayout[key] = nil
             return
         }
         guard !isEnabled else {
             overlay.hide()
             return
         }
+        let control = tracked.control
         let lower = tracked.lower.flatMap(AX.frame(of:))
         let higher = tracked.higher.flatMap(AX.frame(of:))
         let layout = RowLayout(slider: slider, lower: lower, higher: higher)
-        follow(control, tracked, value: control == .volume && display.isMuted ? 0 : display.value(control))
+        follow(key, tracked, value: control == .volume && display.isMuted ? 0 : display.value(control))
 
         // Accessibility reports where controls end up, not where Control Center's animation has them, so
         // after a move (a module expanding or collapsing) wait for it to finish rather than jump ahead.
         let now = ContinuousClock.now
-        let moved = lastLayout[control].map { !$0.isClose(to: layout) } ?? placed.contains(control)
-        if moved { settleUntil[control] = now + Self.settleDelay }
-        lastLayout[control] = layout
+        let moved = lastLayout[key].map { !$0.isClose(to: layout) } ?? placed.contains(control)
+        if moved { settleUntil[key] = now + Self.settleDelay }
+        lastLayout[key] = layout
         placed.insert(control)
-        if let until = settleUntil[control], now < until {
+        if let until = settleUntil[key], now < until {
             overlay.hide()
             return
         }
@@ -250,11 +253,10 @@ final class ControlCenterOverlay {
 
     /// Moves Control Center's own disabled slider to our value, so its greyed-out knob stays under ours.
     /// Only when our value changes or the slider is new, never to correct what Control Center does with it.
-    private func follow(_ control: DisplayModel.Control, _ tracked: Tracked, value: Double) {
+    private func follow(_ key: String, _ tracked: Tracked, value: Double) {
         guard tracked.canFollow else { return }
-        if let last = followed[control], CFEqual(last.slider, tracked.slider), abs(last.value - value) < 0.005 { return }
-        followed[control] = (tracked.slider, value)
-        followCount += 1
+        if let last = followed[key], CFEqual(last.slider, tracked.slider), abs(last.value - value) < 0.005 { return }
+        followed[key] = (tracked.slider, value)
         let result = AXUIElementSetAttributeValue(tracked.slider, kAXValueAttribute as CFString, NSNumber(value: value))
         if result != .success {
             Self.log.notice("Moving Control Center's slider failed: \(result.rawValue, privacy: .public)")
