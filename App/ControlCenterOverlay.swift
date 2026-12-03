@@ -45,7 +45,10 @@ final class ControlCenterOverlay {
     private var tracked: [DisplayModel.Control: Tracked] = [:]
     /// Set when a tracked slider has gone away (a module expanded or collapsed), to find its replacement at once.
     private var needsRescan = false
-    private var loggedFollow = false
+    /// The value last given to each of Control Center's sliders, so it is moved once per change rather
+    /// than chased: it animates, and re-setting it every frame makes it loop.
+    private var followed: [DisplayModel.Control: (slider: AXUIElement, value: Double)] = [:]
+    private var followCount = 0
     private lazy var overlays: [DisplayModel.Control: SliderOverlay] = [
         .volume: SliderOverlay(control: .volume),
         .brightness: SliderOverlay(control: .brightness),
@@ -85,6 +88,9 @@ final class ControlCenterOverlay {
     private func stopTracking() {
         isTracking = false
         tracked = [:]
+        Self.log.notice("Control Center closed; its sliders were moved \(self.followCount, privacy: .public) times")
+        followed = [:]
+        followCount = 0
         for overlay in overlays.values { overlay.hide() }
         schedule(every: Self.idleInterval)
     }
@@ -182,18 +188,16 @@ final class ControlCenterOverlay {
         let lower = tracked.lower.flatMap(AX.frame(of:))
         let higher = tracked.higher.flatMap(AX.frame(of:))
         overlay.show(display, layout: RowLayout(slider: slider, lower: lower, higher: higher), toCocoa: Self.cocoaRect)
-        follow(tracked, value: control == .volume && display.isMuted ? 0 : display.value(control))
+        follow(control, tracked, value: control == .volume && display.isMuted ? 0 : display.value(control))
     }
 
     /// Moves Control Center's own disabled slider to our value, so its greyed-out knob stays under ours.
-    private func follow(_ tracked: Tracked, value: Double) {
-        if !loggedFollow {
-            loggedFollow = true
-            Self.log.notice("Control Center slider value settable: \(tracked.canFollow, privacy: .public)")
-        }
+    /// Only when our value changes or the slider is new, never to correct what Control Center does with it.
+    private func follow(_ control: DisplayModel.Control, _ tracked: Tracked, value: Double) {
         guard tracked.canFollow else { return }
-        let current: Double? = AX.attribute(tracked.slider, kAXValueAttribute)
-        guard current.map({ abs($0 - value) > 0.005 }) ?? true else { return }
+        if let last = followed[control], CFEqual(last.slider, tracked.slider), abs(last.value - value) < 0.005 { return }
+        followed[control] = (tracked.slider, value)
+        followCount += 1
         let result = AXUIElementSetAttributeValue(tracked.slider, kAXValueAttribute as CFString, NSNumber(value: value))
         if result != .success {
             Self.log.notice("Moving Control Center's slider failed: \(result.rawValue, privacy: .public)")
