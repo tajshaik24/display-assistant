@@ -49,6 +49,7 @@ final class ControlCenterOverlay {
     /// than chased: it animates, and re-setting it every frame makes it loop.
     private var followed: [DisplayModel.Control: (slider: AXUIElement, value: Double)] = [:]
     private var followCount = 0
+    private var lastSliderSummary = ""
     private lazy var overlays: [DisplayModel.Control: SliderOverlay] = [
         .volume: SliderOverlay(control: .volume),
         .brightness: SliderOverlay(control: .brightness),
@@ -109,15 +110,22 @@ final class ControlCenterOverlay {
 
     private func rescan(_ windows: [AXUIElement]) {
         var found: [String: (element: AXUIElement, window: AXUIElement)] = [:]
+        var sliders: [String] = []
         for window in windows {
             AX.walk(window, maxDepth: 8) { element in
-                if let id: String = AX.attribute(element, kAXIdentifierAttribute),
-                   Self.sliderIDs.values.contains(id), found[id] == nil {
+                let id: String? = AX.attribute(element, kAXIdentifierAttribute)
+                if let id, Self.sliderIDs.values.contains(id), found[id] == nil {
                     found[id] = (element, window)
                 }
-                return found.count < Self.sliderIDs.count
+                if AX.attribute(element, kAXRoleAttribute) == kAXSliderRole as String {
+                    let enabled: Bool? = AX.attribute(element, kAXEnabledAttribute)
+                    let description: String = AX.attribute(element, kAXDescriptionAttribute) ?? ""
+                    sliders.append("\(id ?? "no id") (\(description), enabled: \(enabled.map(String.init) ?? "?"))")
+                }
+                return true
             }
         }
+        logSliders(sliders, found: found)
         tracked = [:]
         needsRescan = false
         for (control, id) in Self.sliderIDs {
@@ -131,6 +139,17 @@ final class ControlCenterOverlay {
                 target: target(for: control, in: window), canFollow: canFollow
             )
         }
+    }
+
+    /// Notes the sliders Control Center shows whenever they change, to see why one isn't covered.
+    private func logSliders(_ sliders: [String], found: [String: (element: AXUIElement, window: AXUIElement)]) {
+        let targets = Self.sliderIDs.map { control, id in
+            "\(control): \(found[id].map { target(for: control, in: $0.window)?.name ?? "no display" } ?? "not found")"
+        }
+        let summary = (sliders + targets.sorted()).joined(separator: "; ")
+        guard summary != lastSliderSummary else { return }
+        lastSliderSummary = summary
+        Self.log.notice("Control Center sliders: \(summary, privacy: .public)")
     }
 
     /// The display the app would drive for `control`: where the sound goes, or the display Control Center is on.
