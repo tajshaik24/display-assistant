@@ -50,6 +50,13 @@ final class ControlCenterOverlay {
     private var followed: [DisplayModel.Control: (slider: AXUIElement, value: Double)] = [:]
     private var followCount = 0
     private var lastSliderSummary = ""
+    /// Where each slider was last seen, when it last moved, and which have been placed since Control Center
+    /// opened: the first placement is immediate, later ones wait for the animation.
+    private var lastLayout: [DisplayModel.Control: RowLayout] = [:]
+    private var settleUntil: [DisplayModel.Control: ContinuousClock.Instant] = [:]
+    private var placed: Set<DisplayModel.Control> = []
+    /// About as long as Control Center takes to expand or collapse a module.
+    private static let settleDelay: Duration = .milliseconds(450)
     private lazy var overlays: [DisplayModel.Control: SliderOverlay] = [
         .volume: SliderOverlay(control: .volume),
         .brightness: SliderOverlay(control: .brightness),
@@ -92,6 +99,9 @@ final class ControlCenterOverlay {
         Self.log.notice("Control Center closed; its sliders were moved \(self.followCount, privacy: .public) times")
         followed = [:]
         followCount = 0
+        lastLayout = [:]
+        settleUntil = [:]
+        placed = []
         for overlay in overlays.values { overlay.hide() }
         schedule(every: Self.idleInterval)
     }
@@ -125,7 +135,21 @@ final class ControlCenterOverlay {
                 return true
             }
         }
-        logSliders(sliders, found: found)
+        // Control Center's top-level items, to tell its views apart (Edit mode, an expanded module).
+        var items: [String] = []
+        for window in windows {
+            let roots: [AXUIElement] = AX.attribute(window, kAXChildrenAttribute) ?? []
+            for root in roots {
+                let children: [AXUIElement] = AX.attribute(root, kAXChildrenAttribute) ?? []
+                items += children.map { child in
+                    let role: String = AX.attribute(child, kAXRoleAttribute) ?? "?"
+                    let id: String? = AX.attribute(child, kAXIdentifierAttribute)
+                    let description: String? = AX.attribute(child, kAXDescriptionAttribute)
+                    return "\(role) \(id ?? description ?? "")"
+                }
+            }
+        }
+        logSliders(sliders + ["items: " + items.joined(separator: ", ")], found: found)
         tracked = [:]
         needsRescan = false
         for (control, id) in Self.sliderIDs {
@@ -198,6 +222,7 @@ final class ControlCenterOverlay {
             // The slider was replaced, as happens when its module expands or collapses.
             overlay.hide()
             needsRescan = true
+            lastLayout[control] = nil
             return
         }
         guard !isEnabled else {
@@ -206,8 +231,21 @@ final class ControlCenterOverlay {
         }
         let lower = tracked.lower.flatMap(AX.frame(of:))
         let higher = tracked.higher.flatMap(AX.frame(of:))
-        overlay.show(display, layout: RowLayout(slider: slider, lower: lower, higher: higher), toCocoa: Self.cocoaRect)
+        let layout = RowLayout(slider: slider, lower: lower, higher: higher)
         follow(control, tracked, value: control == .volume && display.isMuted ? 0 : display.value(control))
+
+        // Accessibility reports where controls end up, not where Control Center's animation has them, so
+        // after a move (a module expanding or collapsing) wait for it to finish rather than jump ahead.
+        let now = ContinuousClock.now
+        let moved = lastLayout[control].map { !$0.isClose(to: layout) } ?? placed.contains(control)
+        if moved { settleUntil[control] = now + Self.settleDelay }
+        lastLayout[control] = layout
+        placed.insert(control)
+        if let until = settleUntil[control], now < until {
+            overlay.hide()
+            return
+        }
+        overlay.show(display, layout: layout, toCocoa: Self.cocoaRect)
     }
 
     /// Moves Control Center's own disabled slider to our value, so its greyed-out knob stays under ours.
@@ -240,6 +278,12 @@ private struct RowLayout: Equatable {
 
     var bounds: CGRect {
         [lower, higher].compactMap { $0 }.reduce(slider) { $0.union($1) }
+    }
+
+    /// Within a point or so: Accessibility frames can wobble by a fraction without anything moving.
+    func isClose(to other: RowLayout) -> Bool {
+        let a = slider, b = other.slider
+        return max(abs(a.minX - b.minX), abs(a.minY - b.minY), abs(a.width - b.width), abs(a.height - b.height)) < 1.5
     }
 
     /// The same frames, measured from the top-left of `origin`.
@@ -286,7 +330,14 @@ private final class SliderOverlay {
             shownFrame = frame
             panel.setFrame(frame, display: true)
         }
-        if !panel.isVisible { panel.orderFrontRegardless() }
+        guard !panel.isVisible else { return }
+        // Fades in, as Control Center's own content does when a module finishes expanding.
+        panel.alphaValue = 0
+        panel.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Self.fadeIn
+            panel.animator().alphaValue = 1
+        }
     }
 
     func hide() {
@@ -294,6 +345,8 @@ private final class SliderOverlay {
         panel.orderOut(nil)
         shownFrame = nil
     }
+
+    private static let fadeIn: TimeInterval = 0.12
 }
 
 private final class OverlayPanel: NSPanel {
