@@ -37,5 +37,6 @@ final class Services {
         keyboard = KeyboardController(store: store)
         LoginItem.enableOnFirstLaunch()
         _ = Updater.shared
+        ControlCenterProbe.shared.startIfEnabled()
     }
 }
