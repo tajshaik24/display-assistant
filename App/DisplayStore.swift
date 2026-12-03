@@ -68,6 +68,16 @@ final class DisplayStore: ObservableObject {
         return display?.controlsDirectly(control) == true ? display : nil
     }
 
+    /// The display the Mac's sound is going to, when the app drives its volume. Nil while sound goes to
+    /// speakers, headphones or a Studio Display, which macOS handles itself.
+    func soundOutputDisplay() -> DisplayModel? {
+        guard let deviceName = AudioOutput.displayDeviceName else { return nil }
+        if let named = display(named: deviceName), named.supports(.volume) { return named }
+        // The names can differ; that is only safe to ignore when a single display has speakers.
+        let speakers = commandTargets(for: .volume)
+        return speakers.count == 1 ? speakers[0] : nil
+    }
+
     /// Displays that commands without pointer context (Control Center, Siri, Shortcuts) act on:
     /// the ones the app drives over DDC, since macOS already covers the rest. With sync on, one is enough for
     /// brightness — the others follow.
