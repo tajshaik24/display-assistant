@@ -42,7 +42,8 @@ final class ControlCenterProbe {
         }
 
         let windows: [AXUIElement] = attribute(root, kAXWindowsAttribute) ?? []
-        let signature = windows.map { frame(of: $0).map { "\($0)" } ?? "?" }.joined(separator: "|")
+        // Control Center keeps one large window and expands modules inside it, so watch its layout, not its frame.
+        let signature = windows.map { layout(of: $0, depth: 0) }.joined(separator: "|")
         guard signature != lastSignature else { return }
         lastSignature = signature
         guard !windows.isEmpty else { return }
@@ -75,6 +76,8 @@ final class ControlCenterProbe {
         }
         var actions: CFArray?
         if AXUIElementCopyActionNames(element, &actions) == .success, let names = actions as? [String], !names.isEmpty {
+            // Custom actions come back as multi-line descriptions; their first line is the name.
+            let names = names.map { $0.components(separatedBy: "\n")[0] }
             fields.append("actions=\(names.joined(separator: ","))")
         }
 
@@ -82,6 +85,17 @@ final class ControlCenterProbe {
         guard depth < Self.maxDepth else { return text }
         let children: [AXUIElement] = attribute(element, kAXChildrenAttribute) ?? []
         for child in children { text += describeTree(child, depth: depth + 1) }
+        return text
+    }
+
+    /// Roles, identifiers and frames only, so playing media or a moving slider doesn't count as a change.
+    private func layout(of element: AXUIElement, depth: Int) -> String {
+        let role: String = attribute(element, kAXRoleAttribute) ?? "?"
+        let identifier: String = attribute(element, kAXIdentifierAttribute) ?? ""
+        var text = "\(role):\(identifier):\(frame(of: element).map { "\($0)" } ?? "")"
+        guard depth < Self.maxDepth else { return text }
+        let children: [AXUIElement] = attribute(element, kAXChildrenAttribute) ?? []
+        for child in children { text += "[" + layout(of: child, depth: depth + 1) + "]" }
         return text
     }
 
