@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import OSLog
 import SwiftUI
 
 /// Puts a working slider over Control Center's Sound and Display sliders when macOS greys them out
@@ -7,10 +8,11 @@ import SwiftUI
 ///
 /// Control Center is found through Accessibility, by the identifiers it gives its sliders, so this works
 /// in any language. It is checked a few times a second while closed, and followed every frame while
-/// open, since its modules animate as they open and expand.
+/// open, since its modules animate as they open and expand. Off unless switched on in the panel's settings.
 @MainActor
 final class ControlCenterOverlay {
     static let shared = ControlCenterOverlay()
+    static let enabledKey = "controlCenterSliders"
 
     private static let bundleID = "com.apple.controlcenter"
     private static let idleInterval: TimeInterval = 0.1
@@ -23,12 +25,17 @@ final class ControlCenterOverlay {
         .brightness: "controlcenter-display-brightness-slider",
     ]
 
-    /// A slider found in Control Center, the buttons macOS puts beside it while it is disabled, and the
-    /// display the app would drive in its place.
+    fileprivate static let log = Logger(subsystem: "com.tajshaik.DisplayAssistant", category: "ControlCenter")
+
+    /// A slider found in Control Center, the buttons macOS shows either side of it while it is disabled,
+    /// and the display the app would drive in its place.
     private struct Tracked {
         let slider: AXUIElement
-        let siblings: [AXUIElement]
+        let lower: AXUIElement?
+        let higher: AXUIElement?
         let target: DisplayModel?
+        /// Whether Control Center lets its disabled slider be moved, so its greyed-out knob can hide under ours.
+        let canFollow: Bool
     }
 
     private let store = DisplayStore.shared
@@ -38,10 +45,13 @@ final class ControlCenterOverlay {
     private var tracked: [DisplayModel.Control: Tracked] = [:]
     /// Set when a tracked slider has gone away (a module expanded or collapsed), to find its replacement at once.
     private var needsRescan = false
+    private var loggedFollow = false
     private lazy var overlays: [DisplayModel.Control: SliderOverlay] = [
         .volume: SliderOverlay(control: .volume),
         .brightness: SliderOverlay(control: .brightness),
     ]
+
+    private var isEnabled: Bool { UserDefaults.standard.bool(forKey: Self.enabledKey) }
 
     func start() {
         schedule(every: Self.idleInterval)
@@ -55,7 +65,7 @@ final class ControlCenterOverlay {
     }
 
     private func tick() {
-        let windows = controlCenterWindows()
+        let windows = isEnabled ? controlCenterWindows() : []
         guard !windows.isEmpty else {
             if isTracking { stopTracking() }
             return
@@ -106,7 +116,14 @@ final class ControlCenterOverlay {
         needsRescan = false
         for (control, id) in Self.sliderIDs {
             guard let (slider, window) = found[id] else { continue }
-            tracked[control] = Tracked(slider: slider, siblings: rowButtons(beside: slider), target: target(for: control, in: window))
+            let (lower, higher) = rowButtons(beside: slider)
+            var settable = DarwinBoolean(false)
+            let canFollow = AXUIElementIsAttributeSettable(slider, kAXValueAttribute as CFString, &settable) == .success
+                && settable.boolValue
+            tracked[control] = Tracked(
+                slider: slider, lower: lower, higher: higher,
+                target: target(for: control, in: window), canFollow: canFollow
+            )
         }
     }
 
@@ -123,20 +140,23 @@ final class ControlCenterOverlay {
         }
     }
 
-    /// The − and + buttons macOS shows on either side of a disabled slider, so the overlay covers them too.
+    /// The buttons macOS shows either side of a disabled slider (a small and a large speaker or sun).
     /// Matched by position rather than by name, which depends on the language.
-    private func rowButtons(beside slider: AXUIElement) -> [AXUIElement] {
+    private func rowButtons(beside slider: AXUIElement) -> (lower: AXUIElement?, higher: AXUIElement?) {
         guard let sliderFrame = AX.frame(of: slider),
               let parent: AXUIElement = AX.attribute(slider, kAXParentAttribute)
-        else { return [] }
+        else { return (nil, nil) }
         let children: [AXUIElement] = AX.attribute(parent, kAXChildrenAttribute) ?? []
-        return children.filter { child in
+        var lower: AXUIElement?
+        var higher: AXUIElement?
+        for child in children {
             guard AX.attribute(child, kAXRoleAttribute) == kAXButtonRole as String,
-                  let frame = AX.frame(of: child) else { return false }
-            let sameRow = abs(frame.midY - sliderFrame.midY) < sliderFrame.height
-            let adjacent = frame.maxX >= sliderFrame.minX - 40 && frame.minX <= sliderFrame.maxX + 40
-            return sameRow && adjacent
+                  let frame = AX.frame(of: child),
+                  abs(frame.midY - sliderFrame.midY) < sliderFrame.height else { continue }
+            if frame.maxX <= sliderFrame.minX + 1, frame.maxX >= sliderFrame.minX - 40 { lower = child }
+            if frame.minX >= sliderFrame.maxX - 1, frame.minX <= sliderFrame.maxX + 40 { higher = child }
         }
+        return (lower, higher)
     }
 
     // MARK: - Placing the overlays
@@ -148,7 +168,7 @@ final class ControlCenterOverlay {
             return
         }
         guard let isEnabled: Bool = AX.attribute(tracked.slider, kAXEnabledAttribute),
-              var row = AX.frame(of: tracked.slider)
+              let slider = AX.frame(of: tracked.slider)
         else {
             // The slider was replaced, as happens when its module expands or collapses.
             overlay.hide()
@@ -159,10 +179,25 @@ final class ControlCenterOverlay {
             overlay.hide()
             return
         }
-        for button in tracked.siblings {
-            if let frame = AX.frame(of: button) { row = row.union(frame) }
+        let lower = tracked.lower.flatMap(AX.frame(of:))
+        let higher = tracked.higher.flatMap(AX.frame(of:))
+        overlay.show(display, layout: RowLayout(slider: slider, lower: lower, higher: higher), toCocoa: Self.cocoaRect)
+        follow(tracked, value: control == .volume && display.isMuted ? 0 : display.value(control))
+    }
+
+    /// Moves Control Center's own disabled slider to our value, so its greyed-out knob stays under ours.
+    private func follow(_ tracked: Tracked, value: Double) {
+        if !loggedFollow {
+            loggedFollow = true
+            Self.log.notice("Control Center slider value settable: \(tracked.canFollow, privacy: .public)")
         }
-        overlay.show(display, over: Self.cocoaRect(row))
+        guard tracked.canFollow else { return }
+        let current: Double? = AX.attribute(tracked.slider, kAXValueAttribute)
+        guard current.map({ abs($0 - value) > 0.005 }) ?? true else { return }
+        let result = AXUIElementSetAttributeValue(tracked.slider, kAXValueAttribute as CFString, NSNumber(value: value))
+        if result != .success {
+            Self.log.notice("Moving Control Center's slider failed: \(result.rawValue, privacy: .public)")
+        }
     }
 
     /// Accessibility frames are measured from the top of the main screen, AppKit's from its bottom.
@@ -174,12 +209,29 @@ final class ControlCenterOverlay {
 
 // MARK: - The overlay window
 
-/// A borderless window over one Control Center slider row. It never takes focus: Control Center closes
-/// when another app becomes active.
+/// Where Control Center's controls are, in screen points measured from the top-left (as Accessibility gives them).
+private struct RowLayout: Equatable {
+    var slider: CGRect
+    var lower: CGRect?
+    var higher: CGRect?
+
+    var bounds: CGRect {
+        [lower, higher].compactMap { $0 }.reduce(slider) { $0.union($1) }
+    }
+
+    /// The same frames, measured from the top-left of `origin`.
+    func relative(to origin: CGPoint) -> RowLayout {
+        func shift(_ rect: CGRect) -> CGRect { rect.offsetBy(dx: -origin.x, dy: -origin.y) }
+        return RowLayout(slider: shift(slider), lower: lower.map(shift), higher: higher.map(shift))
+    }
+}
+
+/// A transparent window over one Control Center slider row, drawing its controls exactly on Apple's
+/// disabled ones. It never takes focus: Control Center closes when another app becomes active.
 @MainActor
 private final class SliderOverlay {
-    /// Room around the row, so the disabled controls beneath are fully covered.
-    private static let padding = CGSize(width: 4, height: 6)
+    /// Room around the row, so the slider's knob isn't clipped at either end.
+    private static let padding: CGFloat = 8
 
     private let state: OverlayState
     private var shownFrame: CGRect?
@@ -193,26 +245,7 @@ private final class SliderOverlay {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.hidesOnDeactivate = false
         panel.becomesKeyOnlyIfNeeded = true
-
-        // Blurring what is behind blends the greyed-out slider into the module, rather than painting a
-        // patch that has to match Control Center's glass exactly.
-        let blur = NSVisualEffectView()
-        blur.material = .popover
-        blur.blendingMode = .behindWindow
-        blur.state = .active
-        blur.wantsLayer = true
-        blur.layer?.cornerCurve = .continuous
-
-        let hosting = FirstMouseHostingView(rootView: OverlayRow(state: state))
-        hosting.translatesAutoresizingMaskIntoConstraints = false
-        blur.addSubview(hosting)
-        NSLayoutConstraint.activate([
-            hosting.leadingAnchor.constraint(equalTo: blur.leadingAnchor, constant: Self.padding.width),
-            hosting.trailingAnchor.constraint(equalTo: blur.trailingAnchor, constant: -Self.padding.width),
-            hosting.topAnchor.constraint(equalTo: blur.topAnchor),
-            hosting.bottomAnchor.constraint(equalTo: blur.bottomAnchor),
-        ])
-        panel.contentView = blur
+        panel.contentView = FirstMouseHostingView(rootView: OverlayRow(state: state))
         return panel
     }()
 
@@ -220,13 +253,15 @@ private final class SliderOverlay {
         state = OverlayState(control: control)
     }
 
-    func show(_ display: DisplayModel, over row: CGRect) {
+    func show(_ display: DisplayModel, layout: RowLayout, toCocoa: (CGRect) -> CGRect) {
+        let area = layout.bounds.insetBy(dx: -Self.padding, dy: -Self.padding).integral
+        let local = layout.relative(to: area.origin)
         if state.display !== display { state.display = display }
-        let frame = row.insetBy(dx: -Self.padding.width, dy: -Self.padding.height).integral
+        if state.layout != local { state.layout = local }
+        let frame = toCocoa(area)
         if frame != shownFrame {
             shownFrame = frame
             panel.setFrame(frame, display: true)
-            panel.contentView?.layer?.cornerRadius = frame.height / 2
         }
         if !panel.isVisible { panel.orderFrontRegardless() }
     }
@@ -252,6 +287,7 @@ private final class FirstMouseHostingView<Content: View>: NSHostingView<Content>
 private final class OverlayState: ObservableObject {
     let control: DisplayModel.Control
     @Published var display: DisplayModel?
+    @Published var layout: RowLayout?
 
     init(control: DisplayModel.Control) {
         self.control = control
@@ -262,34 +298,71 @@ private struct OverlayRow: View {
     @ObservedObject var state: OverlayState
 
     var body: some View {
-        if let display = state.display {
-            OverlaySlider(display: display, control: state.control)
+        if let display = state.display, let layout = state.layout {
+            OverlayControls(display: display, control: state.control, layout: layout)
         }
     }
 }
 
-/// Laid out like Control Center's own enabled slider: a small icon, then the track.
-private struct OverlaySlider: View {
+/// Control Center's enabled row, drawn in place of its disabled one: the small icon, the slider and the
+/// large icon, each exactly over Apple's. The icons step the level, like Apple's buttons.
+private struct OverlayControls: View {
     @ObservedObject var display: DisplayModel
     let control: DisplayModel.Control
+    let layout: RowLayout
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: control.symbol(for: display.value(control), isMuted: display.isMuted))
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.secondary)
-                .frame(width: 18)
-                .contentShape(Rectangle())
-                .onTapGesture { if control == .volume { display.setMuted(!display.isMuted) } }
+        ZStack(alignment: .topLeading) {
+            if let lower = layout.lower {
+                StepIcon(symbol: control.lowerSymbol, frame: lower) { display.step(control, by: -KeyStep.normal) }
+            }
+            if let higher = layout.higher {
+                StepIcon(symbol: control.higherSymbol, frame: higher) { display.step(control, by: KeyStep.normal) }
+            }
             Slider(value: Binding(
                 get: { control == .volume && display.isMuted ? 0 : display.value(control) },
                 set: { display.set(control, to: $0) }
             ))
-            .controlSize(.small)
             .tint(.primary)
+            .labelsHidden()
             .accessibilityLabel(control.title)
+            .frame(width: layout.slider.width)
+            .position(x: layout.slider.midX, y: layout.slider.midY)
         }
-        .frame(maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+private struct StepIcon: View {
+    let symbol: String
+    let frame: CGRect
+    let action: () -> Void
+
+    var body: some View {
+        Image(systemName: symbol)
+            .resizable()
+            .scaledToFit()
+            .foregroundStyle(.primary)
+            .frame(width: frame.width, height: frame.height)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: action)
+            .position(x: frame.midX, y: frame.midY)
+    }
+}
+
+private extension DisplayModel.Control {
+    var lowerSymbol: String {
+        switch self {
+        case .brightness: "sun.min"
+        case .volume: "speaker.fill"
+        }
+    }
+
+    var higherSymbol: String {
+        switch self {
+        case .brightness: "sun.max"
+        case .volume: "speaker.wave.3.fill"
+        }
     }
 }
 

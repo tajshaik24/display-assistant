@@ -120,6 +120,7 @@ private struct MenuDivider: View {
 /// App preferences, headed like the sections of the system's menu bar panels.
 private struct SettingsSection: View {
     @State private var launchesAtLogin = LoginItem.isEnabled
+    @AppStorage(ControlCenterOverlay.enabledKey) private var controlCenterSliders = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -141,6 +142,11 @@ private struct SettingsSection: View {
                 // Registered, but macOS wants the user to allow it first.
                 if enabled, LoginItem.needsApproval { LoginItem.openSettings() }
             }
+            Toggle(isOn: $controlCenterSliders) {
+                Text("Control Center Sliders").font(.system(size: 13))
+            }
+            .toggleStyle(SettingSwitchStyle())
+            .help("Makes Control Center's Sound and Display sliders work for monitors macOS can't adjust")
         }
     }
 }
