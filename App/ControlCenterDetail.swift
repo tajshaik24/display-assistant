@@ -1,24 +1,25 @@
 import AppKit
 import SwiftUI
 
-/// The Sound module expanded, drawn over Control Center where Apple's would expand: volume, a slider per
-/// app, the outputs and Sound Settings.
+/// The Sound module expanded, as Control Center shows an expanded module: the grid fades away and the
+/// module's full view stays at the top, sized to its content, with volume, a slider per app, the outputs
+/// and Sound Settings.
 ///
-/// Like the module, its window never takes focus, so Control Center stays open and the app in front keeps
-/// its focus. It goes when Control Center closes, or on a click in Control Center outside it, which returns
-/// to the grid as Apple's does.
+/// Another app can't take Control Center's grid away, so Control Center is closed as this opens (its own
+/// close fades the grid out) and the view stays in a window of its own. That window never takes focus, so
+/// the app in front keeps it, as with Apple's. A click outside it, or Escape, closes it.
 @MainActor
 final class ControlCenterDetail {
     static let shared = ControlCenterDetail()
 
-    private var clickMonitor: Any?
+    private var monitors: [Any] = []
 
     private lazy var panel: NSPanel = {
         let panel = DetailPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = false
-        panel.level = .screenSaver
+        panel.hasShadow = true
+        panel.level = .popUpMenu
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.hidesOnDeactivate = false
         panel.becomesKeyOnlyIfNeeded = true
@@ -28,31 +29,34 @@ final class ControlCenterDetail {
 
     var isShown: Bool { panel.isVisible }
 
-    /// Expands over Control Center's window, given in AppKit's screen coordinates: the view sits at its top,
-    /// at its width, like Apple's expanded modules.
-    func show(over controlCenter: CGRect) {
+    /// Expands from the module: across the grid's width (the module's), from the grid's top.
+    /// - Parameters:
+    ///   - module: the module's frame, in AppKit's screen coordinates.
+    ///   - gridTop: where Control Center's grid starts, the top of the expanded view.
+    func show(from module: CGRect, gridTop: CGFloat) {
         guard let content = panel.contentView else { return }
         SoundOutputs.shared.start()
         AppVolumeMixer.shared.start()
         DisplayStore.shared.refreshValues()
-        // All of Control Center, as the expanded module replaces the grid; the view sits at the top.
-        panel.setFrame(controlCenter, display: true)
-        // Fades in as Control Center's own content does; the timing is matched by eye for now.
-        _ = content
+        content.setFrameSize(NSSize(width: module.width, height: 10))
+        let height = content.fittingSize.height
+        panel.setFrame(CGRect(x: module.minX, y: gridTop - height, width: module.width, height: height), display: true)
         panel.alphaValue = 0
         panel.orderFrontRegardless()
+        // Control Center's grid fades out over about a fifth of a second as its module expands.
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.2
             context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
             panel.animator().alphaValue = 1
         }
-        watchClicks(in: controlCenter)
+        closeControlCenter()
+        watchForDismissal()
     }
 
     func hide() {
         guard panel.isVisible else { return }
-        if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
-        clickMonitor = nil
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors = []
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.15
             panel.animator().alphaValue = 0
@@ -64,16 +68,29 @@ final class ControlCenterDetail {
         }
     }
 
-    /// A click elsewhere in Control Center returns to the grid; one outside closes Control Center, which
-    /// takes this with it.
-    private func watchClicks(in controlCenter: CGRect) {
-        if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
-        clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+    /// Escape, which Control Center takes as closing; it fades its grid out as it goes.
+    private func closeControlCenter() {
+        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.controlcenter").first else { return }
+        for isDown in [true, false] {
+            CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: isDown)?.postToPid(app.processIdentifier)
+        }
+    }
+
+    /// A click anywhere outside the view, or Escape, closes it, as either closes Control Center.
+    private func watchForDismissal() {
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors = []
+        if let clicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.panel.isVisible, !self.panel.frame.contains(NSEvent.mouseLocation) else { return }
                 self.hide()
             }
-        }
+        }) { monitors.append(clicks) }
+        if let keys = NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
+            MainActor.assumeIsolated {
+                if event.keyCode == 53 { self?.hide() }
+            }
+        }) { monitors.append(keys) }
     }
 }
 
@@ -89,8 +106,8 @@ private final class DetailHostingView<Content: View>: NSHostingView<Content> {
 private struct DetailView: View {
     var body: some View {
         SoundView(outputs: .shared, mixer: .shared, store: .shared, width: nil)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            // Blurred past recognition: the grid is behind it.
-            .modifier(ModuleGlass(cornerRadius: SoundModuleView.cornerRadius, tuning: .init(blurRadius: 60, saturation: 1.8, gain: 0.9, brightness: 0.02)))
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            // Apple's expanded modules are darker than the grid's: the panel is mostly tint over the blur.
+            .modifier(ModuleGlass(cornerRadius: SoundModuleView.cornerRadius, tuning: .init(blurRadius: 40, saturation: 1.3, gain: 0.45, brightness: 0.07)))
     }
 }

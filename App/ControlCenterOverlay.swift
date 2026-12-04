@@ -153,15 +153,33 @@ final class ControlCenterOverlay {
             // The monitor's own buttons may have moved it since the app last looked.
             store.refreshValues()
         }
-        if ticks % Self.rescanEvery == 0 || needsRescan { rescan(windows) }
+        // While another module is expanded the tile is out of the tree; look for it often, to be back with the grid.
+        let tileMissing = ControlCenterLayout.isSoundReplaced && tracked["sound-tile"] == nil && editingMisses == 0
+        if ticks % Self.rescanEvery == 0 || needsRescan || (tileMissing && ticks % 2 == 0) { rescan(windows) }
         ticks += 1
         for (key, overlay) in overlays {
             if let tracked = tracked[key] { update(key, tracked, overlay) } else { overlay.hide() }
         }
+        // Control Center's tree is empty while it moves between the grid and an expanded module. Coming
+        // back from an expanded module, the tile returns to its place in the grid, so the module shows
+        // there at once, with the grid; going into one, it stays hidden.
+        let isBetween = tracked.isEmpty && editingMisses == 0
+        if !isBetween { lastSawGrid = tracked["sound-tile"] != nil }
         for (key, module) in modules {
-            if let tracked = tracked[key] { updateTile(key, tracked, module) } else { module.hide() }
+            if let tracked = tracked[key] {
+                updateTile(key, tracked, module)
+            } else if isBetween, !lastSawGrid, let home = homeLayout[key] {
+                module.show(over: Self.cocoaRect(home.slider), fade: Self.gridReturnFade)
+                lastLayout[key] = home
+            } else {
+                module.hide()
+            }
         }
     }
+
+    /// Whether the last non-empty look at Control Center showed the grid (with the tile), rather than an
+    /// expanded module.
+    private var lastSawGrid = true
 
     /// Draws the app's Sound module over its tile: the whole module, since Control Center draws only a
     /// placeholder for it. Like Control Center's content, it waits out a move before showing.
@@ -204,15 +222,20 @@ final class ControlCenterOverlay {
     /// Expands the Sound module over Control Center, keeping it open, or, if it isn't showing the tile,
     /// opens the Sound view on its own.
     func expandSound() {
-        if let frame = controlCenterFrame, isTracking {
-            ControlCenterDetail.shared.show(over: Self.cocoaRect(frame))
-        } else {
+        guard isTracking, let tile = tracked["sound-tile"].flatMap({ AX.frame(of: $0.slider) }) else {
             QuickPanel.shared.show(.sound)
+            return
         }
+        let module = Self.cocoaRect(tile)
+        // Apple's expanded modules start just under the menu bar, where Control Center's grid begins.
+        let screen = NSScreen.screens.first { $0.frame.intersects(module) } ?? NSScreen.main
+        let gridTop = (screen?.visibleFrame.maxY ?? module.maxY) - Self.expandedTopInset
+        ControlCenterDetail.shared.show(from: module, gridTop: gridTop)
     }
 
+    private static let expandedTopInset: CGFloat = 4
+
     private func stopTracking() {
-        ControlCenterDetail.shared.hide()
         controlCenterFrame = nil
         isTracking = false
         tracked = [:]
@@ -220,6 +243,7 @@ final class ControlCenterOverlay {
         lastLayout = [:]
         settleUntil = [:]
         homeLayout = [:]
+        lastSawGrid = true
         placed = []
         for overlay in overlays.values { overlay.hide() }
         for module in modules.values { module.reset() }
