@@ -37,7 +37,7 @@ final class ControlCenterOverlay {
     /// sign: it only exists while the pointer is over a module.)
     private static let editModeButton = "minus"
 
-    fileprivate static let log = Logger(subsystem: "com.tajshaik.DisplayAssistant", category: "ControlCenter")
+    static let log = Logger(subsystem: "com.tajshaik.DisplayAssistant", category: "ControlCenter")
 
     /// A slider found in Control Center, the buttons macOS shows either side of it while it is disabled,
     /// and the display the app would drive in its place.
@@ -276,7 +276,7 @@ final class ControlCenterOverlay {
     /// Control Center fades in over about a tenth of a second when it opens, and its grid over about a
     /// fifth when a module collapses back into it (measured from screen recordings).
     private static let openFade: TimeInterval = 0.08
-    private static let gridReturnFade: TimeInterval = 0.2
+    private static let gridReturnFade: TimeInterval = 0.25
 
     /// Control Center's window, the one with the app's tile, from the last scan (top-left coordinates).
     private var controlCenterFrame: CGRect?

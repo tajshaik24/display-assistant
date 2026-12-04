@@ -38,13 +38,17 @@ final class ControlCenterDetail {
     ///   - module: the module's frame, in AppKit's screen coordinates.
     ///   - gridTop: where Control Center's grid starts, the top of the expanded view.
     func show(from module: CGRect, gridTop: CGFloat) {
-        guard let content = panel.contentView else { return }
         SoundOutputs.shared.start()
         AppVolumeMixer.shared.start()
         DisplayStore.shared.refreshValues()
         let width = module.width + 2 * Self.outset
-        content.setFrameSize(NSSize(width: width, height: 10))
-        let height = content.fittingSize.height
+        // Measured apart from the panel's own view, which doesn't size itself (see `panel`).
+        let measure = NSHostingController(rootView: SoundView(outputs: .shared, mixer: .shared, store: .shared, width: nil))
+        let height = ceil(measure.sizeThatFits(in: NSSize(width: width, height: 10_000)).height)
+        guard height > 0, height < 2_000 else {
+            ControlCenterOverlay.log.error("Couldn't size the expanded Sound view: \(height, privacy: .public)")
+            return
+        }
         let target = CGRect(x: module.midX - width / 2, y: gridTop - height, width: width, height: height)
         tile = module
         panel.setFrame(module, display: true)

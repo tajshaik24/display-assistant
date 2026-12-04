@@ -49,7 +49,8 @@ final class ModuleOverlay {
             panel.alphaValue = 0
             panel.orderFrontRegardless()
         }
-        animateAlpha(to: 1, over: fade)
+        // Opening, Control Center appears almost at once; its grid returning comes in evenly.
+        animateAlpha(to: 1, over: fade, curve: fade > 0.1 ? .init(name: .easeInEaseOut) : nil)
     }
 
     /// Fades out in place, as Control Center's content does when it closes or another module expands:
@@ -72,10 +73,11 @@ final class ModuleOverlay {
         panel.orderOut(nil)
     }
 
-    private func animateAlpha(to alpha: CGFloat, over duration: TimeInterval, then completion: (@MainActor () -> Void)? = nil) {
+    private func animateAlpha(to alpha: CGFloat, over duration: TimeInterval, curve: CAMediaTimingFunction? = nil,
+                              then completion: (@MainActor () -> Void)? = nil) {
         NSAnimationContext.runAnimationGroup { context in
             context.duration = duration
-            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
+            context.timingFunction = curve ?? CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
             panel.animator().alphaValue = alpha
         } completionHandler: {
             MainActor.assumeIsolated { completion?() }
