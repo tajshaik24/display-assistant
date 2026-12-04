@@ -32,8 +32,10 @@ final class ControlCenterOverlay {
     private static let displayGroupPrefix = "controlcenter-display-"
     /// The app's own Display Sound control, which Control Center names `:<app>:<extension>:<kind>:<instance>`.
     private static let soundTileMarker = ":\(Shared.soundModuleKind):"
-    /// Only present in Edit Controls mode, where modules are dragged around and the overlay must stay out.
-    private static let editModeID = "controlcenter-resize-grabber"
+    /// Edit Controls mode, where modules are dragged around and the overlay must stay out, puts a remove
+    /// button on every module, described by its symbol's name in any language. (Its resize grabber is no
+    /// sign: it only exists while the pointer is over a module.)
+    private static let editModeButton = "minus"
 
     fileprivate static let log = Logger(subsystem: "com.tajshaik.DisplayAssistant", category: "ControlCenter")
 
@@ -135,8 +137,12 @@ final class ControlCenterOverlay {
         var isEditing = false
         for window in windows {
             AX.walk(window, maxDepth: 8) { element in
+                if AX.attribute(element, kAXRoleAttribute) == kAXButtonRole as String,
+                   [kAXDescriptionAttribute, kAXIdentifierAttribute].contains(where: { AX.attribute(element, $0) == Self.editModeButton }) {
+                    isEditing = true
+                    return false
+                }
                 guard let id: String = AX.attribute(element, kAXIdentifierAttribute) else { return true }
-                if id == Self.editModeID { isEditing = true }
                 if id.contains(Self.soundTileMarker) {
                     tiles.append((tiles.isEmpty ? "sound-tile" : "sound-tile#\(tiles.count)", element))
                     return true
