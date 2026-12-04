@@ -17,7 +17,7 @@ struct SoundView: View {
                 .font(.system(size: 13, weight: .bold))
                 .padding(.horizontal, 14)
                 .padding(.top, 12)
-            volume
+            CurrentVolumeRow(outputs: outputs, store: store)
                 .padding(.horizontal, 14)
                 .padding(.top, 8)
                 .padding(.bottom, 10)
@@ -53,8 +53,14 @@ struct SoundView: View {
         }
     }
 
-    /// A display's volume goes through the display; any other output's through macOS.
-    @ViewBuilder private var volume: some View {
+}
+
+/// The volume of whatever sound goes to: a display's through the display, any other output's through macOS.
+struct CurrentVolumeRow: View {
+    @ObservedObject var outputs: SoundOutputs
+    @ObservedObject var store: DisplayStore
+
+    var body: some View {
         if outputs.currentOutput?.isDisplay == true, let display = store.soundOutputDisplay() {
             DisplayVolume(display: display)
         } else if let level = outputs.systemVolume {

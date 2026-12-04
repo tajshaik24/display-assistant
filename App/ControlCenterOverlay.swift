@@ -60,6 +60,12 @@ final class ControlCenterOverlay {
     /// Keyed by the slider's identifier, numbered if Control Center repeats one.
     private var tracked: [String: Tracked] = [:]
     private var overlays: [String: SliderOverlay] = [:]
+    /// The app's own modules, drawn over its tiles.
+    private var modules: [String: ModuleOverlay] = [:]
+    /// Scans still to go before Edit mode counts as over.
+    private var editingMisses = 0
+    private static let editingScansToLeave = 3
+    private var loggedEditTree = false
     /// Set when a tracked slider has gone away (a module expanded or collapsed), to find its replacement at once.
     private var needsRescan = false
     /// The value last given to each of Control Center's sliders, so it is moved once per change rather
@@ -88,7 +94,7 @@ final class ControlCenterOverlay {
     }
 
     private func tick() {
-        let windows = isEnabled ? controlCenterWindows() : []
+        let windows = isEnabled || ControlCenterLayout.isSoundReplaced ? controlCenterWindows() : []
         guard !windows.isEmpty else {
             if isTracking { stopTracking() }
             return
@@ -105,6 +111,29 @@ final class ControlCenterOverlay {
         for (key, overlay) in overlays {
             if let tracked = tracked[key] { update(key, tracked, overlay) } else { overlay.hide() }
         }
+        for (key, module) in modules {
+            if let tracked = tracked[key] { updateTile(key, tracked, module) } else { module.hide() }
+        }
+    }
+
+    /// Draws the app's Sound module over its tile: the whole module, since Control Center draws only a
+    /// placeholder for it. Like Control Center's content, it waits out a move before showing.
+    private func updateTile(_ key: String, _ tracked: Tracked, _ module: ModuleOverlay) {
+        guard let frame = AX.frame(of: tracked.slider) else {
+            module.hide()
+            needsRescan = true
+            lastLayout[key] = nil
+            return
+        }
+        let layout = RowLayout(slider: frame, lower: nil, higher: nil)
+        let now = ContinuousClock.now
+        if let last = lastLayout[key], !last.isClose(to: layout) { settleUntil[key] = now + Self.settleDelay }
+        lastLayout[key] = layout
+        if let until = settleUntil[key], now < until {
+            module.hide()
+            return
+        }
+        module.show(over: Self.cocoaRect(frame))
     }
 
     private func stopTracking() {
@@ -115,6 +144,8 @@ final class ControlCenterOverlay {
         settleUntil = [:]
         placed = []
         for overlay in overlays.values { overlay.hide() }
+        for module in modules.values { module.hide() }
+        editingMisses = 0
         schedule(every: Self.idleInterval)
     }
 
@@ -154,10 +185,20 @@ final class ControlCenterOverlay {
                 return !isEditing
             }
         }
+        // A scan can miss Edit mode's buttons (Control Center is slow to answer while animating), so it
+        // takes a few scans without them in a row to count as having left it.
+        if isEditing {
+            if editingMisses < Self.editingScansToLeave { logEditTree(windows) }
+            editingMisses = Self.editingScansToLeave
+        } else if editingMisses > 0 {
+            editingMisses -= 1
+            isEditing = true
+        }
         if isEditing {
             found = []
             tiles = []
         }
+        if !isEnabled { found = [] }
 
         tracked = [:]
         for item in found {
@@ -176,7 +217,7 @@ final class ControlCenterOverlay {
                 control: .volume, slider: tile.element, lower: nil, higher: nil,
                 target: store.soundOutputDisplay(), canFollow: false, isTile: true
             )
-            if overlays[tile.key] == nil { overlays[tile.key] = SliderOverlay(control: .volume) }
+            if modules[tile.key] == nil { modules[tile.key] = ModuleOverlay() }
             logTree(of: tile.element, key: tile.key)
         }
         logSummary(isEditing: isEditing)
@@ -192,21 +233,31 @@ final class ControlCenterOverlay {
     }
 
     /// Writes out a tile's Accessibility tree the first time it's seen, to match the overlay to how it's drawn.
-    private func logTree(of root: AXUIElement, key: String) {
+    private func logTree(of root: AXUIElement, key: String, title: String = "Display Sound tile", depth: Int = 4) {
         guard loggedTiles.insert(key).inserted else { return }
         var lines: [String] = []
         func visit(_ element: AXUIElement, level: Int) {
             let role: String = AX.attribute(element, kAXRoleAttribute) ?? "?"
             let label: String = AX.attribute(element, kAXDescriptionAttribute) ?? AX.attribute(element, kAXTitleAttribute) ?? ""
+            let id: String = AX.attribute(element, kAXIdentifierAttribute) ?? ""
             let frame = AX.frame(of: element).map { "\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))×\(Int($0.height))" } ?? ""
-            lines.append(String(repeating: "  ", count: level) + "\(role) \"\(label)\" \(frame)")
-            guard level < 4 else { return }
+            lines.append(String(repeating: "  ", count: level) + "\(role) \"\(label)\" \(id.isEmpty ? "" : "id=\(id) ")\(frame)")
+            guard level < depth else { return }
             for child in AX.attribute(element, kAXChildrenAttribute) as [AXUIElement]? ?? [] {
                 visit(child, level: level + 1)
             }
         }
         visit(root, level: 0)
-        Self.log.notice("Display Sound tile:\n\(lines.joined(separator: "\n"), privacy: .public)")
+        Self.log.notice("\(title, privacy: .public):\n\(lines.joined(separator: "\n"), privacy: .public)")
+    }
+
+    /// Writes out Control Center's tree once in Edit mode, to see which of its elements mark that mode.
+    private func logEditTree(_ windows: [AXUIElement]) {
+        guard !loggedEditTree else { return }
+        loggedEditTree = true
+        for (index, window) in windows.enumerated() {
+            logTree(of: window, key: "edit-\(index)", title: "Edit mode window \(index)", depth: 8)
+        }
     }
 
     /// The display the app would drive: where the sound goes; for brightness, the display the slider's group
