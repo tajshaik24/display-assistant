@@ -18,10 +18,10 @@ struct SoundView: View {
             Text("Sound")
                 .font(.system(size: 13, weight: .bold))
                 .padding(.horizontal, 14)
-                .padding(.top, 12)
+                .padding(.top, 16)
             CurrentVolumeRow(outputs: outputs, store: store)
                 .padding(.horizontal, 14)
-                .padding(.top, 8)
+                .padding(.top, 11)
                 .padding(.bottom, 10)
             if !mixer.apps.isEmpty {
                 SectionDivider()

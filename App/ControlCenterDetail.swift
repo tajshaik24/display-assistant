@@ -29,7 +29,8 @@ final class ControlCenterDetail {
 
     var isShown: Bool { panel.isVisible }
 
-    /// Expands from the module: across the grid's width (the module's), from the grid's top.
+    /// Expands from the module, as Apple's do: it grows out of the module's place and rises to the top of
+    /// the grid as the grid fades, a little wider than the module (measured from screen recordings).
     /// - Parameters:
     ///   - module: the module's frame, in AppKit's screen coordinates.
     ///   - gridTop: where Control Center's grid starts, the top of the expanded view.
@@ -38,20 +39,27 @@ final class ControlCenterDetail {
         SoundOutputs.shared.start()
         AppVolumeMixer.shared.start()
         DisplayStore.shared.refreshValues()
-        content.setFrameSize(NSSize(width: module.width, height: 10))
+        let width = module.width + 2 * Self.outset
+        content.setFrameSize(NSSize(width: width, height: 10))
         let height = content.fittingSize.height
-        panel.setFrame(CGRect(x: module.minX, y: gridTop - height, width: module.width, height: height), display: true)
+        let target = CGRect(x: module.midX - width / 2, y: gridTop - height, width: width, height: height)
+        panel.setFrame(module, display: true)
         panel.alphaValue = 0
         panel.orderFrontRegardless()
-        // Control Center's grid fades out over about a fifth of a second as its module expands.
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.2
-            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
+            context.duration = 0.1
             panel.animator().alphaValue = 1
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.3
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
+            panel.animator().setFrame(target, display: true)
         }
         closeControlCenter()
         watchForDismissal()
     }
+
+    private static let outset: CGFloat = 12
 
     func hide() {
         guard panel.isVisible else { return }
@@ -106,8 +114,11 @@ private final class DetailHostingView<Content: View>: NSHostingView<Content> {
 private struct DetailView: View {
     var body: some View {
         SoundView(outputs: .shared, mixer: .shared, store: .shared, width: nil)
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-            // Apple's expanded modules are darker than the grid's: the panel is mostly tint over the blur.
-            .modifier(ModuleGlass(cornerRadius: SoundModuleView.cornerRadius, tuning: .init(blurRadius: 40, saturation: 1.3, gain: 0.45, brightness: 0.07)))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            // Apple's expanded modules are a bluish grey over a dark desktop, around rgb(38, 39, 58), with a
+            // fainter rim than the grid's modules.
+            .modifier(ModuleGlass(cornerRadius: SoundModuleView.cornerRadius,
+                                  tuning: .init(blurRadius: 40, saturation: 1.6, gain: 0.7, brightness: 0.12),
+                                  rim: 0.18))
     }
 }

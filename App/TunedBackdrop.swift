@@ -88,6 +88,8 @@ struct TunedBackdrop: NSViewRepresentable {
 struct ModuleGlass: ViewModifier {
     var cornerRadius: CGFloat
     var tuning = TunedBackdrop.Tuning()
+    /// The rim's opacity at the top and bottom; it fades to a third of that at the sides' middle.
+    var rim: Double = 0.35
 
     func body(content: Content) -> some View {
         if TunedBackdrop.isAvailable {
@@ -96,7 +98,7 @@ struct ModuleGlass: ViewModifier {
                 .overlay(
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                         .strokeBorder(
-                            LinearGradient(colors: [.white.opacity(0.35), .white.opacity(0.12), .white.opacity(0.35)],
+                            LinearGradient(colors: [.white.opacity(rim), .white.opacity(rim / 3), .white.opacity(rim)],
                                            startPoint: .top, endPoint: .bottom),
                             lineWidth: 1
                         )

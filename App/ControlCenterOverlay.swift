@@ -278,6 +278,9 @@ final class ControlCenterOverlay {
         let screen = NSScreen.screens.first { $0.frame.intersects(module) } ?? NSScreen.main
         let gridTop = (screen?.visibleFrame.maxY ?? module.maxY) - Self.expandedTopInset
         ControlCenterDetail.shared.show(from: module, gridTop: gridTop)
+        // Control Center's grid fades out as the view expands; the app's parts of it go with it.
+        for module in modules.values { module.fadeOut() }
+        for overlay in overlays.values { overlay.fadeOut() }
     }
 
     private static let expandedTopInset: CGFloat = 4
