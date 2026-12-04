@@ -82,22 +82,13 @@ private struct DisplayVolume: View {
     }
 }
 
-/// A small speaker, the slider, a loud speaker: macOS's volume row. Nil `onChange` greys it out.
+/// The volume row, as Control Center's. Nil `onChange` greys it out.
 private struct VolumeRow: View {
     let value: Double
     let onChange: ((Double) -> Void)?
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "speaker.fill").font(.system(size: 13))
-            Slider(value: Binding(get: { value }, set: { onChange?($0) }))
-                .tint(.primary)
-                .labelsHidden()
-                .accessibilityLabel("Volume")
-            Image(systemName: "speaker.wave.3.fill").font(.system(size: 13))
-        }
-        .foregroundStyle(.primary)
-        .disabled(onChange == nil)
+        LevelRow(control: .volume, value: value, onChange: onChange)
     }
 }
 
@@ -117,10 +108,7 @@ private struct AppRow: View {
             .contentShape(Rectangle())
             .onTapGesture { mixer.setMuted(!isMuted, for: app) }
             .help(isMuted ? "Unmute \(app.name)" : "Mute \(app.name)")
-            Slider(value: Binding(get: { mixer.level(of: app) }, set: { mixer.setLevel($0, for: app) }))
-                .tint(.primary)
-                .labelsHidden()
-                .accessibilityLabel(app.name)
+            ControlCenterSlider(value: mixer.level(of: app), label: app.name) { mixer.setLevel($0, for: app) }
         }
         .help(app.name)
     }

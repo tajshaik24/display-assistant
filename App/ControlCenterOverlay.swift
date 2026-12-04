@@ -707,13 +707,10 @@ private struct OverlayControls: View {
             if let higher = layout.higher {
                 StepIcon(symbol: control.higherSymbol, frame: higher) { display.step(control, by: KeyStep.normal) }
             }
-            Slider(value: Binding(
-                get: { control == .volume && display.isMuted ? 0 : display.value(control) },
-                set: { display.set(control, to: $0) }
-            ))
-            .tint(.primary)
-            .labelsHidden()
-            .accessibilityLabel(control.title)
+            ControlCenterSlider(
+                value: control == .volume && display.isMuted ? 0 : display.value(control),
+                label: control.title
+            ) { display.set(control, to: $0) }
             .frame(width: layout.slider.width)
             .position(x: layout.slider.midX, y: layout.slider.midY)
         }
@@ -735,22 +732,6 @@ private struct StepIcon: View {
             .contentShape(Rectangle())
             .onTapGesture(perform: action)
             .position(x: frame.midX, y: frame.midY)
-    }
-}
-
-private extension DisplayModel.Control {
-    var lowerSymbol: String {
-        switch self {
-        case .brightness: "sun.min"
-        case .volume: "speaker.fill"
-        }
-    }
-
-    var higherSymbol: String {
-        switch self {
-        case .brightness: "sun.max"
-        case .volume: "speaker.wave.3.fill"
-        }
     }
 }
 

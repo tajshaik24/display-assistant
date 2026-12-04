@@ -16,6 +16,21 @@ extension DisplayModel.Control {
         }
     }
 
+    /// The icons either side of Control Center's slider.
+    var lowerSymbol: String {
+        switch self {
+        case .brightness: "sun.min"
+        case .volume: "speaker.fill"
+        }
+    }
+
+    var higherSymbol: String {
+        switch self {
+        case .brightness: "sun.max"
+        case .volume: "speaker.wave.3.fill"
+        }
+    }
+
     /// The leading icon, which follows the level like the system's indicator: the speaker gains a wave
     /// per third, the sun grows its rays past half.
     func symbol(for value: Double, isMuted: Bool) -> String {
@@ -69,32 +84,71 @@ struct ControlSlider<Accessory: View>: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            HStack(spacing: style == .module ? 12 : 14) {
-                Image(systemName: control.symbol(for: value, isMuted: isMuted))
-                    .font(.system(size: style == .module ? 15 : 22, weight: .medium))
-                    .contentTransition(.symbolEffect(.replace))
-                    .frame(width: style == .module ? 22 : 28, height: SegmentedTrack.hitHeight)
-                    .contentShape(Rectangle())
-                    .onTapGesture { onIconTap?() }
-                    .allowsHitTesting(onIconTap != nil)
-                SegmentedTrack(value: shownValue, style: style, onChange: onChange)
-                    .animation(.snappy(duration: 0.2), value: isMuted)
-            }
-            .foregroundStyle(style == .module ? AnyShapeStyle(.primary.opacity(0.8)) : AnyShapeStyle(.white))
-            .accessibilityElement()
-            .accessibilityLabel(control.title)
-            .accessibilityValue(isMuted ? "Muted" : "\(Int((value * 100).rounded())) percent")
-            .accessibilityAdjustableAction { direction in
-                onChange?(value + (direction == .increment ? KeyStep.normal : -KeyStep.normal))
-            }
-            // The icon is merged into this element, so its tap is offered as an action instead.
-            .accessibilityActions {
-                if let onIconTap {
-                    Button(isMuted ? "Unmute" : "Mute", action: onIconTap)
+            if style == .module {
+                LevelRow(control: control, value: value, isMuted: isMuted, onChange: onChange, onIconTap: onIconTap)
+            } else {
+                HStack(spacing: 14) {
+                    Image(systemName: control.symbol(for: value, isMuted: isMuted))
+                        .font(.system(size: 22, weight: .medium))
+                        .contentTransition(.symbolEffect(.replace))
+                        .frame(width: 28, height: SegmentedTrack.hitHeight)
+                    SegmentedTrack(value: shownValue, style: style, onChange: nil)
+                        .animation(.snappy(duration: 0.2), value: isMuted)
                 }
+                .foregroundStyle(.white)
+                .accessibilityElement()
+                .accessibilityLabel(control.title)
+                .accessibilityValue(isMuted ? "Muted" : "\(Int((value * 100).rounded())) percent")
             }
             accessory
         }
+    }
+}
+
+/// Control Center's slider row, used for every slider the app draws: the small icon, macOS's own slider
+/// in the label colour, and the large icon, as in Control Center's Sound and Display modules. The small
+/// icon mutes, where there's something to mute.
+struct LevelRow: View {
+    let control: DisplayModel.Control
+    let value: Double
+    var isMuted = false
+    /// Nil greys the row out.
+    var onChange: ((Double) -> Void)?
+    var onIconTap: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: isMuted ? "speaker.slash.fill" : control.lowerSymbol)
+                .font(.system(size: 12, weight: .medium))
+                .frame(width: 12)
+                .contentShape(Rectangle())
+                .onTapGesture { onIconTap?() }
+                .allowsHitTesting(onIconTap != nil)
+                .accessibilityAddTraits(onIconTap == nil ? [] : .isButton)
+                .accessibilityLabel(isMuted ? "Unmute" : "Mute")
+                .accessibilityHidden(onIconTap == nil)
+            ControlCenterSlider(value: isMuted ? 0 : value, label: control.title, onChange: onChange)
+            Image(systemName: control.higherSymbol)
+                .font(.system(size: 13, weight: .medium))
+                .frame(width: 20)
+                .accessibilityHidden(true)
+        }
+        .foregroundStyle(.primary)
+    }
+}
+
+/// The slider Control Center draws: macOS's own, filled in the label colour. Nil `onChange` greys it out.
+struct ControlCenterSlider: View {
+    let value: Double
+    let label: String
+    let onChange: ((Double) -> Void)?
+
+    var body: some View {
+        Slider(value: Binding(get: { value }, set: { onChange?($0) }))
+            .tint(.primary)
+            .labelsHidden()
+            .accessibilityLabel(label)
+            .disabled(onChange == nil)
     }
 }
 
