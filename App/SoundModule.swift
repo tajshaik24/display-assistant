@@ -22,6 +22,8 @@ final class ModuleOverlay {
             outputs: .shared, store: .shared, hover: hover, expand: { ControlCenterOverlay.shared.expandSound() }
         ))
         view.hover = hover
+        // The app sizes the panel to the tile; SwiftUI sizing it too loops until AppKit gives up.
+        view.sizingOptions = []
         panel.contentView = view
         return panel
     }()
@@ -33,59 +35,51 @@ final class ModuleOverlay {
         _ = panel.contentView?.fittingSize
     }
 
-    /// Whether the module has been shown since Control Center opened.
-    private(set) var hasBeenShown = false
+    /// Whether the module is meant to be on screen; fades run toward this, so one never undoes another.
+    private(set) var isShown = false
 
     /// Shows the module exactly over `frame`, the tile's frame in AppKit's screen coordinates, fading in
     /// over `fade` to keep pace with Control Center.
     func show(over frame: CGRect, fade: TimeInterval) {
-        if frame != shownFrame {
-            shownFrame = frame
-            panel.setFrame(frame, display: true)
-        }
-        if let since = fadingSince {
-            // Control Center is closing; if it's still here after its fade, it didn't close after all.
-            guard ContinuousClock.now - since > .milliseconds(500) else { return }
-            fadingSince = nil
-            panel.alphaValue = 1
-        }
-        guard !panel.isVisible else { return }
-        hasBeenShown = true
+        if frame != panel.frame { panel.setFrame(frame, display: true) }
+        guard !isShown else { return }
+        isShown = true
         SoundOutputs.shared.start()
-        panel.alphaValue = 0
-        panel.orderFrontRegardless()
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = fade
-            panel.animator().alphaValue = 1
+        if !panel.isVisible {
+            panel.alphaValue = 0
+            panel.orderFrontRegardless()
         }
+        animateAlpha(to: 1, over: fade)
     }
 
-    private var fadingSince: ContinuousClock.Instant?
-
-    /// Fades out in place as Control Center closes, matching its own fade: about half gone in the first
-    /// frame, gone by a fifth of a second (measured from a screen recording).
+    /// Fades out in place, as Control Center's content does when it closes or another module expands:
+    /// about half gone in the first frame, gone by a fifth of a second (measured from screen recordings).
     func fadeOut() {
-        guard panel.isVisible, fadingSince == nil else { return }
-        fadingSince = .now
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.2
-            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
-            panel.animator().alphaValue = 0
+        guard isShown else { return }
+        isShown = false
+        hover.isHovering = false
+        animateAlpha(to: 0, over: 0.2) { [weak self] in
+            guard let self, !self.isShown else { return }
+            self.panel.orderOut(nil)
         }
     }
 
+    /// Takes the module away at once, as when Control Center enters Edit mode.
     func hide() {
-        fadingSince = nil
-        guard panel.isVisible else { return }
-        panel.orderOut(nil)
-        shownFrame = nil
+        isShown = false
         hover.isHovering = false
+        panel.alphaValue = 0
+        panel.orderOut(nil)
     }
 
-    /// Control Center closed: the next showing is an opening again.
-    func reset() {
-        hide()
-        hasBeenShown = false
+    private func animateAlpha(to alpha: CGFloat, over duration: TimeInterval, then completion: (@MainActor () -> Void)? = nil) {
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = duration
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
+            panel.animator().alphaValue = alpha
+        } completionHandler: {
+            MainActor.assumeIsolated { completion?() }
+        }
     }
 }
 

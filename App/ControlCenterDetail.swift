@@ -23,7 +23,10 @@ final class ControlCenterDetail {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.hidesOnDeactivate = false
         panel.becomesKeyOnlyIfNeeded = true
-        panel.contentView = DetailHostingView(rootView: DetailView())
+        let view = DetailHostingView(rootView: DetailView())
+        // The app sizes and animates the panel itself; SwiftUI sizing it too loops until AppKit gives up.
+        view.sizingOptions = []
+        panel.contentView = view
         return panel
     }()
 
@@ -43,6 +46,7 @@ final class ControlCenterDetail {
         content.setFrameSize(NSSize(width: width, height: 10))
         let height = content.fittingSize.height
         let target = CGRect(x: module.midX - width / 2, y: gridTop - height, width: width, height: height)
+        tile = module
         panel.setFrame(module, display: true)
         panel.alphaValue = 0
         panel.orderFrontRegardless()
@@ -60,14 +64,18 @@ final class ControlCenterDetail {
     }
 
     private static let outset: CGFloat = 12
+    /// Where the view grew from, which it shrinks back into as it closes.
+    private var tile: CGRect?
 
     func hide() {
         guard panel.isVisible else { return }
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.15
+            context.duration = 0.2
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.4, 0, 0.6, 1)
             panel.animator().alphaValue = 0
+            if let tile { panel.animator().setFrame(tile, display: true) }
         } completionHandler: {
             MainActor.assumeIsolated {
                 guard self.panel.alphaValue == 0 else { return }

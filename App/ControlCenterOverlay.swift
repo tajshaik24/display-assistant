@@ -161,32 +161,8 @@ final class ControlCenterOverlay {
         for (key, overlay) in overlays {
             if let tracked = tracked[key] { update(key, tracked, overlay) } else { overlay.hide() }
         }
-        // Control Center's tree is empty while it moves between the grid and an expanded module. Coming
-        // back from an expanded module, the tile returns to its place in the grid, so the module shows
-        // there at once, with the grid; going into one, it stays hidden.
-        let isBetween = tracked.isEmpty && editingMisses == 0
-        if !isBetween { lastSawGrid = tracked["sound-tile"] != nil }
-        for (key, module) in modules {
-            if let tracked = tracked[key] {
-                updateTile(key, tracked, module)
-            } else if isBetween, !lastSawGrid, let home = homeLayout[key] {
-                module.show(over: Self.cocoaRect(home.slider), fade: Self.gridReturnFade)
-                lastLayout[key] = home
-                returningUntil[key] = .now + Self.gridReturnTime
-            } else {
-                module.hide()
-            }
-        }
+        updateModules()
     }
-
-    /// Whether the last non-empty look at Control Center showed the grid (with the tile), rather than an
-    /// expanded module.
-    private var lastSawGrid = true
-
-    /// While the grid animates back from an expanded module, the tile passes through other places on its
-    /// way home; the module stays home meanwhile rather than taking that for a move.
-    private var returningUntil: [String: ContinuousClock.Instant] = [:]
-    private static let gridReturnTime: Duration = .milliseconds(700)
 
     private var closeMonitors: [Any] = []
 
@@ -219,45 +195,84 @@ final class ControlCenterOverlay {
         let fromGrid = tracked["sound-tile"] != nil || !overlays.isEmpty && tracked.keys.contains(where: { overlays[$0] != nil })
         Self.log.notice("Control Center closing (from the grid: \(fromGrid, privacy: .public))")
         guard fromGrid else { return }
+        fadeOutWithControlCenter()
+    }
+
+    /// Fades the app's parts of Control Center out with its own content, and keeps them out while it goes:
+    /// its window stays in the tree until its fade is done. If it's still open after that, they return.
+    private func fadeOutWithControlCenter() {
+        fadingUntil = .now + .milliseconds(600)
         for module in modules.values { module.fadeOut() }
         for overlay in overlays.values { overlay.fadeOut() }
     }
 
-    /// Draws the app's Sound module over its tile: the whole module, since Control Center draws only a
-    /// placeholder for it. Like Control Center's content, it waits out a move before showing.
-    private func updateTile(_ key: String, _ tracked: Tracked, _ module: ModuleOverlay) {
-        guard let frame = AX.frame(of: tracked.slider) else {
-            module.hide()
-            needsRescan = true
-            lastLayout[key] = nil
-            return
-        }
-        let layout = RowLayout(slider: frame, lower: nil, higher: nil)
+    private var fadingUntil: ContinuousClock.Instant?
+
+    // MARK: - The app's modules
+
+    /// Where each module sits in the grid. The grid doesn't move while Control Center is open (outside Edit
+    /// mode), so the module stays put there even while Control Center animates the tile around it.
+    private var homes: [String: CGRect] = [:]
+    /// A different place the tile has kept for a while, which becomes its home (the grid did change).
+    private var newHomes: [String: (frame: CGRect, since: ContinuousClock.Instant)] = [:]
+    /// Modules shown since Control Center opened; the first showing fades in with Control Center opening,
+    /// later ones with the grid returning from an expanded module.
+    private var shownSinceOpening: Set<String> = []
+    /// Another module is expanded, so the grid, and the module with it, is away.
+    private var isAwayFromGrid = false
+
+    /// Shows each module over its tile while Control Center shows its grid, and fades it out as the grid
+    /// goes (another module expanding, or Control Center closing).
+    private func updateModules() {
         let now = ContinuousClock.now
-        // Where the tile sits in the grid, from when Control Center opened. Another module expanding moves
-        // it away (the module hides); coming back there is the grid returning, which Control Center fades
-        // in at once, so the module does too rather than waiting out a move.
-        let home = homeLayout[key] ?? layout
-        homeLayout[key] = home
-        let isHome = layout.isClose(to: home)
-        if !isHome, let until = returningUntil[key], ContinuousClock.now < until {
-            module.show(over: Self.cocoaRect(home.slider), fade: Self.gridReturnFade)
-            return
+        let isEditing = editingMisses > 0
+        // Control Center's tree is empty for a moment while it moves between the grid and an expanded module.
+        let isBetween = tracked.isEmpty && !isEditing
+        for (key, module) in modules {
+            if isEditing {
+                // Modules are moved around in Edit mode: start again from wherever they end up.
+                module.hide()
+                homes[key] = nil
+                continue
+            }
+            if let until = fadingUntil, now < until { continue }
+            if let tile = tracked[key], let tileFrame = AX.frame(of: tile.slider) {
+                isAwayFromGrid = false
+                show(module, key: key, at: Self.cocoaRect(tileFrame), now: now)
+            } else if isBetween {
+                // Coming back from an expanded module, the grid fades in; going into one, it fades out.
+                if isAwayFromGrid, let home = homes[key] {
+                    module.show(over: home, fade: Self.gridReturnFade)
+                } else {
+                    module.fadeOut()
+                }
+            } else {
+                isAwayFromGrid = true
+                module.fadeOut()
+            }
         }
-        if isHome { returningUntil[key] = nil }
-        if let last = lastLayout[key], !last.isClose(to: layout) {
-            settleUntil[key] = isHome ? nil : now + Self.settleDelay
-            if isHome { module.hide() }
-        }
-        lastLayout[key] = layout
-        if let until = settleUntil[key], now < until {
-            module.hide()
-            return
-        }
-        module.show(over: Self.cocoaRect(frame), fade: isHome && module.hasBeenShown ? Self.gridReturnFade : Self.openFade)
     }
 
-    private var homeLayout: [String: RowLayout] = [:]
+    private func show(_ module: ModuleOverlay, key: String, at frame: CGRect, now: ContinuousClock.Instant) {
+        let home = homes[key] ?? frame
+        homes[key] = home
+        if Self.isClose(frame, home) {
+            newHomes[key] = nil
+        } else if let candidate = newHomes[key], Self.isClose(candidate.frame, frame) {
+            if now - candidate.since > Self.newHomeDelay { homes[key] = frame }
+        } else {
+            newHomes[key] = (frame, now)
+        }
+        let isOpening = !shownSinceOpening.contains(key)
+        shownSinceOpening.insert(key)
+        module.show(over: homes[key] ?? frame, fade: isOpening ? Self.openFade : Self.gridReturnFade)
+    }
+
+    private static func isClose(_ a: CGRect, _ b: CGRect) -> Bool {
+        abs(a.minX - b.minX) < 2 && abs(a.minY - b.minY) < 2 && abs(a.width - b.width) < 2 && abs(a.height - b.height) < 2
+    }
+
+    private static let newHomeDelay: Duration = .milliseconds(600)
     /// Control Center fades in over about a tenth of a second when it opens, and its grid over about a
     /// fifth when a module collapses back into it (measured from screen recordings).
     private static let openFade: TimeInterval = 0.08
@@ -279,8 +294,7 @@ final class ControlCenterOverlay {
         let gridTop = (screen?.visibleFrame.maxY ?? module.maxY) - Self.expandedTopInset
         ControlCenterDetail.shared.show(from: module, gridTop: gridTop)
         // Control Center's grid fades out as the view expands; the app's parts of it go with it.
-        for module in modules.values { module.fadeOut() }
-        for overlay in overlays.values { overlay.fadeOut() }
+        fadeOutWithControlCenter()
     }
 
     private static let expandedTopInset: CGFloat = 4
@@ -292,14 +306,16 @@ final class ControlCenterOverlay {
         followed = [:]
         lastLayout = [:]
         settleUntil = [:]
-        homeLayout = [:]
-        returningUntil = [:]
-        lastSawGrid = true
+        homes = [:]
+        newHomes = [:]
+        shownSinceOpening = []
+        isAwayFromGrid = false
+        fadingUntil = nil
         closeMonitors.forEach(NSEvent.removeMonitor)
         closeMonitors = []
         placed = []
         for overlay in overlays.values { overlay.hide() }
-        for module in modules.values { module.reset() }
+        for module in modules.values { module.hide() }
         editingMisses = 0
         schedule(every: Self.idleInterval)
     }
@@ -585,7 +601,10 @@ private final class SliderOverlay {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.hidesOnDeactivate = false
         panel.becomesKeyOnlyIfNeeded = true
-        panel.contentView = FirstMouseHostingView(rootView: OverlayRow(state: state))
+        let view = FirstMouseHostingView(rootView: OverlayRow(state: state))
+        // The app sizes the panel to the row; SwiftUI sizing it too loops until AppKit gives up.
+        view.sizingOptions = []
+        panel.contentView = view
         return panel
     }()
 
