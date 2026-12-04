@@ -38,5 +38,6 @@ final class Services {
         LoginItem.enableOnFirstLaunch()
         _ = Updater.shared
         ControlCenterOverlay.shared.start()
+        AppVolumeMixer.shared.start()
     }
 }

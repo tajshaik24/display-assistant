@@ -41,6 +41,8 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSUIElement: true
         LSApplicationCategoryType: public.app-category.utilities
+        # Per-app volume captures an app's sound to play it back quieter; macOS asks with this text.
+        NSAudioCaptureUsageDescription: Display Assistant turns individual apps up and down by playing their sound back at the level you choose. Nothing is recorded.
         # Sparkle: each release attaches appcast.xml, signed with the EdDSA key in the login keychain
         # (account "display-assistant"); see build-app.sh.
         SUFeedURL: https://github.com/tajshaik24/display-assistant/releases/latest/download/appcast.xml
