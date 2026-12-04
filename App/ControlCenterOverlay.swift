@@ -30,6 +30,8 @@ final class ControlCenterOverlay {
     ]
     /// The expanded Display view groups each display's controls under `controlcenter-display-<name>`.
     private static let displayGroupPrefix = "controlcenter-display-"
+    /// The app's own Display Sound control, which Control Center names `:<app>:<extension>:<kind>:<instance>`.
+    private static let soundTileMarker = ":\(Shared.soundModuleKind):"
     /// Only present in Edit Controls mode, where modules are dragged around and the overlay must stay out.
     private static let editModeID = "controlcenter-resize-grabber"
 
@@ -45,6 +47,8 @@ final class ControlCenterOverlay {
         let target: DisplayModel?
         /// Whether Control Center lets its disabled slider be moved, so its greyed-out knob can hide under ours.
         let canFollow: Bool
+        /// The app's own Display Sound tile rather than one of Apple's sliders: the row is drawn inside it.
+        var isTile = false
     }
 
     private let store = DisplayStore.shared
@@ -65,6 +69,8 @@ final class ControlCenterOverlay {
     private var settleUntil: [String: ContinuousClock.Instant] = [:]
     private var placed: Set<DisplayModel.Control> = []
     private var lastSummary = ""
+    /// Tiles whose Accessibility tree has been logged, to learn how Control Center draws them.
+    private var loggedTiles: Set<String> = []
 
     private var isEnabled: Bool { UserDefaults.standard.bool(forKey: Self.enabledKey) }
 
@@ -125,11 +131,16 @@ final class ControlCenterOverlay {
     private func rescan(_ windows: [AXUIElement]) {
         needsRescan = false
         var found: [(key: String, control: DisplayModel.Control, slider: AXUIElement, window: AXUIElement)] = []
+        var tiles: [(key: String, element: AXUIElement)] = []
         var isEditing = false
         for window in windows {
             AX.walk(window, maxDepth: 8) { element in
                 guard let id: String = AX.attribute(element, kAXIdentifierAttribute) else { return true }
                 if id == Self.editModeID { isEditing = true }
+                if id.contains(Self.soundTileMarker) {
+                    tiles.append((tiles.isEmpty ? "sound-tile" : "sound-tile#\(tiles.count)", element))
+                    return true
+                }
                 if let match = Self.sliderPrefixes.first(where: { id.hasPrefix($0.prefix) }) {
                     let repeats = found.filter { $0.key == id || $0.key.hasPrefix(id + "#") }.count
                     found.append((repeats == 0 ? id : "\(id)#\(repeats)", match.control, element, window))
@@ -137,7 +148,10 @@ final class ControlCenterOverlay {
                 return !isEditing
             }
         }
-        if isEditing { found = [] }
+        if isEditing {
+            found = []
+            tiles = []
+        }
 
         tracked = [:]
         for item in found {
@@ -151,6 +165,14 @@ final class ControlCenterOverlay {
             )
             if overlays[item.key] == nil { overlays[item.key] = SliderOverlay(control: item.control) }
         }
+        for tile in tiles {
+            tracked[tile.key] = Tracked(
+                control: .volume, slider: tile.element, lower: nil, higher: nil,
+                target: store.soundOutputDisplay(), canFollow: false, isTile: true
+            )
+            if overlays[tile.key] == nil { overlays[tile.key] = SliderOverlay(control: .volume) }
+            logTree(of: tile.element, key: tile.key)
+        }
         logSummary(isEditing: isEditing)
     }
 
@@ -161,6 +183,24 @@ final class ControlCenterOverlay {
         guard summary != lastSummary else { return }
         lastSummary = summary
         Self.log.notice("Control Center: \(summary, privacy: .public)")
+    }
+
+    /// Writes out a tile's Accessibility tree the first time it's seen, to match the overlay to how it's drawn.
+    private func logTree(of root: AXUIElement, key: String) {
+        guard loggedTiles.insert(key).inserted else { return }
+        var lines: [String] = []
+        func visit(_ element: AXUIElement, level: Int) {
+            let role: String = AX.attribute(element, kAXRoleAttribute) ?? "?"
+            let label: String = AX.attribute(element, kAXDescriptionAttribute) ?? AX.attribute(element, kAXTitleAttribute) ?? ""
+            let frame = AX.frame(of: element).map { "\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))×\(Int($0.height))" } ?? ""
+            lines.append(String(repeating: "  ", count: level) + "\(role) \"\(label)\" \(frame)")
+            guard level < 4 else { return }
+            for child in AX.attribute(element, kAXChildrenAttribute) as [AXUIElement]? ?? [] {
+                visit(child, level: level + 1)
+            }
+        }
+        visit(root, level: 0)
+        Self.log.notice("Display Sound tile:\n\(lines.joined(separator: "\n"), privacy: .public)")
     }
 
     /// The display the app would drive: where the sound goes; for brightness, the display the slider's group
@@ -227,15 +267,20 @@ final class ControlCenterOverlay {
             lastLayout[key] = nil
             return
         }
-        guard !isEnabled else {
+        guard !isEnabled || tracked.isTile else {
             overlay.hide()
             return
         }
         let control = tracked.control
-        let lower = tracked.lower.flatMap(AX.frame(of:))
-        let higher = tracked.higher.flatMap(AX.frame(of:))
-        let layout = RowLayout(slider: slider, lower: lower, higher: higher)
-        follow(key, tracked, value: control == .volume && display.isMuted ? 0 : display.value(control))
+        let layout: RowLayout
+        if tracked.isTile {
+            layout = RowLayout(tile: slider)
+        } else {
+            let lower = tracked.lower.flatMap(AX.frame(of:))
+            let higher = tracked.higher.flatMap(AX.frame(of:))
+            layout = RowLayout(slider: slider, lower: lower, higher: higher)
+            follow(key, tracked, value: control == .volume && display.isMuted ? 0 : display.value(control))
+        }
 
         // Accessibility reports where controls end up, not where Control Center's animation has them, so
         // after a move (a module expanding or collapsing) wait for it to finish rather than jump ahead.
@@ -292,6 +337,18 @@ private struct RowLayout: Equatable {
     func relative(to origin: CGPoint) -> RowLayout {
         func shift(_ rect: CGRect) -> CGRect { rect.offsetBy(dx: -origin.x, dy: -origin.y) }
         return RowLayout(slider: shift(slider), lower: lower.map(shift), higher: higher.map(shift))
+    }
+}
+
+extension RowLayout {
+    /// Inside the app's own tile, the row where Apple's Sound module puts it: measured from Apple's
+    /// 292 × 64 module, in proportion to the tile's width.
+    init(tile: CGRect) {
+        let scale = tile.width / 292
+        func rect(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGRect {
+            CGRect(x: tile.minX + x * scale, y: tile.minY + y, width: width * scale, height: height)
+        }
+        self.init(slider: rect(34, 35, 180, 14), lower: rect(16, 35, 9, 13), higher: rect(220, 34, 21, 15))
     }
 }
 

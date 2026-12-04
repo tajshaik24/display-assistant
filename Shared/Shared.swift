@@ -9,6 +9,8 @@ enum Shared {
     static let commandNotification = Notification.Name("com.tajshaik.DisplayAssistant.command")
     static let mutedKey = "muted"
     static let muteControlKind = "com.tajshaik.DisplayAssistant.control.mute"
+    /// Stands in for Control Center's Sound module; the app draws a working slider over it.
+    static let soundModuleKind = "com.tajshaik.DisplayAssistant.control.sound"
 
     static var defaults: UserDefaults { UserDefaults(suiteName: appGroup) ?? .standard }
 }
