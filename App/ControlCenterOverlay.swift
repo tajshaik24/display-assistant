@@ -197,22 +197,30 @@ final class ControlCenterOverlay {
         closeMonitors = []
         if let clicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, let frame = self.controlCenterFrame,
-                      !Self.cocoaRect(frame).contains(NSEvent.mouseLocation) else { return }
+                guard let self else { return }
+                let point = NSEvent.mouseLocation
+                let frame = self.controlCenterFrame.map(Self.cocoaRect)
+                Self.log.notice("Click at \(point.debugDescription, privacy: .public); Control Center at \(frame?.debugDescription ?? "unknown", privacy: .public)")
+                guard let frame, !frame.contains(point) else { return }
                 self.controlCenterClosing()
             }
         }) { closeMonitors.append(clicks) }
         if let keys = NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
             MainActor.assumeIsolated {
+                Self.log.notice("Key \(event.keyCode, privacy: .public) while Control Center is open")
                 if event.keyCode == 53 { self?.controlCenterClosing() }
             }
         }) { closeMonitors.append(keys) }
+        Self.log.notice("Watching for Control Center closing: \(self.closeMonitors.count, privacy: .public) monitors")
     }
 
     private func controlCenterClosing() {
         // Only from the grid: from an expanded module, Escape or a click outside returns to the grid.
-        guard tracked["sound-tile"] != nil else { return }
+        let fromGrid = tracked["sound-tile"] != nil || !overlays.isEmpty && tracked.keys.contains(where: { overlays[$0] != nil })
+        Self.log.notice("Control Center closing (from the grid: \(fromGrid, privacy: .public))")
+        guard fromGrid else { return }
         for module in modules.values { module.fadeOut() }
+        for overlay in overlays.values { overlay.fadeOut() }
     }
 
     /// Draws the app's Sound module over its tile: the whole module, since Control Center draws only a
@@ -592,6 +600,12 @@ private final class SliderOverlay {
             shownFrame = frame
             panel.setFrame(frame, display: true)
         }
+        if let since = fadingSince {
+            // Control Center is closing; if it's still here after its fade, it didn't close after all.
+            guard ContinuousClock.now - since > .milliseconds(500) else { return }
+            fadingSince = nil
+            panel.alphaValue = 1
+        }
         guard !panel.isVisible else { return }
         // Fades in, as Control Center's own content does when a module finishes expanding.
         panel.alphaValue = 0
@@ -602,7 +616,21 @@ private final class SliderOverlay {
         }
     }
 
+    private var fadingSince: ContinuousClock.Instant?
+
+    /// Fades out in place as Control Center closes, as the Sound module does.
+    func fadeOut() {
+        guard panel.isVisible, fadingSince == nil else { return }
+        fadingSince = .now
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.2
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
+            panel.animator().alphaValue = 0
+        }
+    }
+
     func hide() {
+        fadingSince = nil
         guard panel.isVisible else { return }
         panel.orderOut(nil)
         shownFrame = nil
