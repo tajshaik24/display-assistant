@@ -93,6 +93,6 @@ struct SoundModuleView: View {
             .padding(.top, 29)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .glassEffect(.regular, in: .rect(cornerRadius: Self.cornerRadius))
+        .modifier(ModuleGlass(cornerRadius: Self.cornerRadius))
     }
 }
