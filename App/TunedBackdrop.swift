@@ -87,11 +87,12 @@ struct TunedBackdrop: NSViewRepresentable {
 /// Control Center's glass for a module: the tuned backdrop, with the light rim Apple's modules have.
 struct ModuleGlass: ViewModifier {
     var cornerRadius: CGFloat
+    var tuning = TunedBackdrop.Tuning()
 
     func body(content: Content) -> some View {
         if TunedBackdrop.isAvailable {
             content
-                .background(TunedBackdrop(cornerRadius: cornerRadius))
+                .background(TunedBackdrop(tuning: tuning, cornerRadius: cornerRadius))
                 .overlay(
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                         .strokeBorder(

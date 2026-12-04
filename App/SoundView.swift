@@ -8,6 +8,8 @@ struct SoundView: View {
     @ObservedObject var outputs: SoundOutputs
     @ObservedObject var mixer: AppVolumeMixer
     @ObservedObject var store: DisplayStore
+    /// Fixed for the menu bar; nil fills the space given, as inside Control Center.
+    var width: CGFloat? = 320
 
     private static let soundSettingsURL = URL(string: "x-apple.systempreferences:com.apple.Sound-Settings.extension")!
 
@@ -45,7 +47,8 @@ struct SoundView: View {
             }
             .padding(6)
         }
-        .frame(width: 320)
+        .frame(width: width)
+        .frame(maxWidth: width == nil ? .infinity : nil, alignment: .leading)
         .onAppear {
             outputs.start()
             mixer.start()
@@ -179,6 +182,34 @@ private struct HoverRow<Label: View>: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { isHovering = $0 }
+        .background(PointerTracker { isHovering = $0 })
+    }
+}
+
+/// Reports the pointer entering and leaving, in any window: SwiftUI's `onHover` only works in the key
+/// window, and the expanded view over Control Center never becomes key. Clicks pass straight through.
+struct PointerTracker: NSViewRepresentable {
+    let onChange: (Bool) -> Void
+
+    func makeNSView(context: Context) -> TrackingView {
+        TrackingView()
+    }
+
+    func updateNSView(_ view: TrackingView, context: Context) {
+        view.onChange = onChange
+    }
+
+    final class TrackingView: NSView {
+        var onChange: ((Bool) -> Void)?
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            trackingAreas.forEach(removeTrackingArea)
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+        }
+
+        override func mouseEntered(with event: NSEvent) { onChange?(true) }
+        override func mouseExited(with event: NSEvent) { onChange?(false) }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }

@@ -183,7 +183,22 @@ final class ControlCenterOverlay {
         module.show(over: Self.cocoaRect(frame))
     }
 
+    /// Control Center's window, the one with the app's tile, from the last scan (top-left coordinates).
+    private var controlCenterFrame: CGRect?
+
+    /// Expands the Sound module over Control Center, keeping it open, or, if it isn't showing the tile,
+    /// opens the Sound view on its own.
+    func expandSound() {
+        if let frame = controlCenterFrame, isTracking {
+            ControlCenterDetail.shared.show(over: Self.cocoaRect(frame))
+        } else {
+            QuickPanel.shared.show(.sound)
+        }
+    }
+
     private func stopTracking() {
+        ControlCenterDetail.shared.hide()
+        controlCenterFrame = nil
         isTracking = false
         tracked = [:]
         followed = [:]
@@ -211,7 +226,7 @@ final class ControlCenterOverlay {
     private func rescan(_ windows: [AXUIElement]) {
         needsRescan = false
         var found: [(key: String, control: DisplayModel.Control, slider: AXUIElement, window: AXUIElement)] = []
-        var tiles: [(key: String, element: AXUIElement)] = []
+        var tiles: [(key: String, element: AXUIElement, window: AXUIElement)] = []
         var isEditing = false
         for window in windows {
             AX.walk(window, maxDepth: 8) { element in
@@ -222,7 +237,7 @@ final class ControlCenterOverlay {
                 }
                 guard let id: String = AX.attribute(element, kAXIdentifierAttribute) else { return true }
                 if id.contains(Self.soundTileMarker) {
-                    tiles.append((tiles.isEmpty ? "sound-tile" : "sound-tile#\(tiles.count)", element))
+                    tiles.append((tiles.isEmpty ? "sound-tile" : "sound-tile#\(tiles.count)", element, window))
                     return true
                 }
                 if let match = Self.sliderPrefixes.first(where: { id.hasPrefix($0.prefix) }) {
@@ -244,8 +259,10 @@ final class ControlCenterOverlay {
         if isEditing {
             found = []
             tiles = []
+            ControlCenterDetail.shared.hide()
         }
         if !isEnabled { found = [] }
+        controlCenterFrame = tiles.first.flatMap { AX.frame(of: $0.window) }
 
         tracked = [:]
         for item in found {

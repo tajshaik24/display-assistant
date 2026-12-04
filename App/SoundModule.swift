@@ -19,7 +19,7 @@ final class ModuleOverlay {
         panel.hidesOnDeactivate = false
         panel.becomesKeyOnlyIfNeeded = true
         let view = ModuleHostingView(rootView: SoundModuleView(
-            outputs: .shared, store: .shared, hover: hover, expand: { QuickPanel.shared.show(.sound) }
+            outputs: .shared, store: .shared, hover: hover, expand: { ControlCenterOverlay.shared.expandSound() }
         ))
         view.hover = hover
         panel.contentView = view
