@@ -152,6 +152,7 @@ final class ControlCenterOverlay {
             schedule(every: Self.trackingInterval)
             // The monitor's own buttons may have moved it since the app last looked.
             store.refreshValues()
+            watchForClosing()
         }
         // While another module is expanded the tile is out of the tree; look for it often, to be back with the grid.
         let tileMissing = ControlCenterLayout.isSoundReplaced && tracked["sound-tile"] == nil && editingMisses == 0
@@ -171,6 +172,7 @@ final class ControlCenterOverlay {
             } else if isBetween, !lastSawGrid, let home = homeLayout[key] {
                 module.show(over: Self.cocoaRect(home.slider), fade: Self.gridReturnFade)
                 lastLayout[key] = home
+                returningUntil[key] = .now + Self.gridReturnTime
             } else {
                 module.hide()
             }
@@ -180,6 +182,38 @@ final class ControlCenterOverlay {
     /// Whether the last non-empty look at Control Center showed the grid (with the tile), rather than an
     /// expanded module.
     private var lastSawGrid = true
+
+    /// While the grid animates back from an expanded module, the tile passes through other places on its
+    /// way home; the module stays home meanwhile rather than taking that for a move.
+    private var returningUntil: [String: ContinuousClock.Instant] = [:]
+    private static let gridReturnTime: Duration = .milliseconds(700)
+
+    private var closeMonitors: [Any] = []
+
+    /// Control Center closes on a click outside it or on Escape, fading out as it goes; its window stays in
+    /// the tree until the fade is done, so the module starts its own fade on the click or key, to keep pace.
+    private func watchForClosing() {
+        closeMonitors.forEach(NSEvent.removeMonitor)
+        closeMonitors = []
+        if let clicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let frame = self.controlCenterFrame,
+                      !Self.cocoaRect(frame).contains(NSEvent.mouseLocation) else { return }
+                self.controlCenterClosing()
+            }
+        }) { closeMonitors.append(clicks) }
+        if let keys = NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
+            MainActor.assumeIsolated {
+                if event.keyCode == 53 { self?.controlCenterClosing() }
+            }
+        }) { closeMonitors.append(keys) }
+    }
+
+    private func controlCenterClosing() {
+        // Only from the grid: from an expanded module, Escape or a click outside returns to the grid.
+        guard tracked["sound-tile"] != nil else { return }
+        for module in modules.values { module.fadeOut() }
+    }
 
     /// Draws the app's Sound module over its tile: the whole module, since Control Center draws only a
     /// placeholder for it. Like Control Center's content, it waits out a move before showing.
@@ -198,6 +232,11 @@ final class ControlCenterOverlay {
         let home = homeLayout[key] ?? layout
         homeLayout[key] = home
         let isHome = layout.isClose(to: home)
+        if !isHome, let until = returningUntil[key], ContinuousClock.now < until {
+            module.show(over: Self.cocoaRect(home.slider), fade: Self.gridReturnFade)
+            return
+        }
+        if isHome { returningUntil[key] = nil }
         if let last = lastLayout[key], !last.isClose(to: layout) {
             settleUntil[key] = isHome ? nil : now + Self.settleDelay
             if isHome { module.hide() }
@@ -243,7 +282,10 @@ final class ControlCenterOverlay {
         lastLayout = [:]
         settleUntil = [:]
         homeLayout = [:]
+        returningUntil = [:]
         lastSawGrid = true
+        closeMonitors.forEach(NSEvent.removeMonitor)
+        closeMonitors = []
         placed = []
         for overlay in overlays.values { overlay.hide() }
         for module in modules.values { module.reset() }

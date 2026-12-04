@@ -43,6 +43,12 @@ final class ModuleOverlay {
             shownFrame = frame
             panel.setFrame(frame, display: true)
         }
+        if let since = fadingSince {
+            // Control Center is closing; if it's still here after its fade, it didn't close after all.
+            guard ContinuousClock.now - since > .milliseconds(500) else { return }
+            fadingSince = nil
+            panel.alphaValue = 1
+        }
         guard !panel.isVisible else { return }
         hasBeenShown = true
         SoundOutputs.shared.start()
@@ -54,7 +60,22 @@ final class ModuleOverlay {
         }
     }
 
+    private var fadingSince: ContinuousClock.Instant?
+
+    /// Fades out in place as Control Center closes, matching its own fade: about half gone in the first
+    /// frame, gone by a fifth of a second (measured from a screen recording).
+    func fadeOut() {
+        guard panel.isVisible, fadingSince == nil else { return }
+        fadingSince = .now
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.2
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
+            panel.animator().alphaValue = 0
+        }
+    }
+
     func hide() {
+        fadingSince = nil
         guard panel.isVisible else { return }
         panel.orderOut(nil)
         shownFrame = nil
