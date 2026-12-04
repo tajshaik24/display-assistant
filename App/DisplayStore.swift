@@ -101,6 +101,9 @@ final class DisplayStore: ObservableObject {
         case .showPanel:
             QuickPanel.shared.show()
             return
+        case .showSound:
+            QuickPanel.shared.show(.sound)
+            return
         case .setBrightness: control = .brightness
         case .setVolume, .mute, .unmute: control = .volume
         }
@@ -110,7 +113,7 @@ final class DisplayStore: ObservableObject {
             case .setBrightness(let percent), .setVolume(let percent): display.set(control, to: Double(percent) / 100)
             case .mute: display.setMuted(true)
             case .unmute: display.setMuted(false)
-            case .showPanel: break
+            case .showPanel, .showSound: break
             }
         }
         if let display = targets.first { HUD.shared.show(control, for: display) }

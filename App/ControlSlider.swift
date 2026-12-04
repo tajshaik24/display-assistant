@@ -100,7 +100,7 @@ struct ControlSlider<Accessory: View>: View {
 
 /// A row of short bars, one per key press, lit from the left. A value between steps lights part of a bar,
 /// so fine (⌥⇧) steps still show. Dragging anywhere on it sets the value.
-struct SegmentedTrack: View {
+private struct SegmentedTrack: View {
     let value: Double
     let style: ControlSliderStyle
     let onChange: ((Double) -> Void)?

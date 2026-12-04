@@ -19,16 +19,27 @@ struct DisplayControlsBundle: WidgetBundle {
 // MARK: - Sound module
 
 /// Takes the place of Control Center's Sound module. Control Center can't host a slider, so the app
-/// draws one over this tile while Control Center Sliders is on; without it, the tile opens the panel.
+/// draws one over this tile while Control Center Sliders is on. Clicked, it opens the app's Sound view
+/// (volume, a slider per app, outputs) where Apple's would expand.
 struct SoundModuleControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: Shared.soundModuleKind) {
-            ControlWidgetButton(action: ShowSlidersIntent()) {
+            ControlWidgetButton(action: ShowSoundIntent()) {
                 Label("Sound", systemImage: "speaker.wave.2.fill")
             }
         }
         .displayName("Display Sound")
-        .description("A Sound module with a working slider for your display. Use it in place of Control Center's Sound, with Control Center Sliders on.")
+        .description("A Sound module with a working slider for your display and a slider for each app. Use it in place of Control Center's Sound, with Control Center Sliders on.")
+    }
+}
+
+struct ShowSoundIntent: AppIntent {
+    static let title: LocalizedStringResource = "Show Sound"
+    static let isDiscoverable = false
+
+    func perform() async throws -> some IntentResult {
+        DisplayCommand.showSound.post()
+        return .result()
     }
 }
 

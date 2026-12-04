@@ -1,0 +1,178 @@
+import AppKit
+import SwiftUI
+
+/// The Sound module's expanded view, as macOS draws it, plus a slider for each app playing: the volume,
+/// then Apps, Output and Sound Settings. Shown from the Display Sound tile in Control Center and from
+/// the app's own Sound menu bar item.
+struct SoundView: View {
+    @ObservedObject var outputs: SoundOutputs
+    @ObservedObject var mixer: AppVolumeMixer
+    @ObservedObject var store: DisplayStore
+
+    private static let soundSettingsURL = URL(string: "x-apple.systempreferences:com.apple.Sound-Settings.extension")!
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Sound")
+                .font(.system(size: 13, weight: .bold))
+                .padding(.horizontal, 14)
+                .padding(.top, 12)
+            volume
+                .padding(.horizontal, 14)
+                .padding(.top, 8)
+                .padding(.bottom, 10)
+            if !mixer.apps.isEmpty {
+                SectionDivider()
+                SectionHeader(title: "Apps")
+                VStack(spacing: 6) {
+                    ForEach(mixer.apps) { AppRow(app: $0, mixer: mixer) }
+                }
+                .padding(.horizontal, 14)
+                .padding(.bottom, 10)
+            }
+            SectionDivider()
+            SectionHeader(title: "Output")
+            VStack(spacing: 0) {
+                ForEach(outputs.outputs) { output in
+                    OutputRow(output: output, isSelected: output.id == outputs.current) { outputs.select(output) }
+                }
+            }
+            .padding(.horizontal, 6)
+            .padding(.bottom, 6)
+            SectionDivider()
+            HoverRow { NSWorkspace.shared.open(Self.soundSettingsURL) } label: {
+                Text("Sound Settings…").font(.system(size: 13))
+            }
+            .padding(6)
+        }
+        .frame(width: 320)
+        .onAppear {
+            outputs.start()
+            mixer.start()
+            store.refreshValues()
+        }
+    }
+
+    /// A display's volume goes through the display; any other output's through macOS.
+    @ViewBuilder private var volume: some View {
+        if outputs.currentOutput?.isDisplay == true, let display = store.soundOutputDisplay() {
+            DisplayVolume(display: display)
+        } else if let level = outputs.systemVolume {
+            VolumeRow(value: outputs.isSystemMuted ? 0 : level) { outputs.setSystemVolume($0) }
+        } else {
+            VolumeRow(value: 0, onChange: nil)
+        }
+    }
+}
+
+private struct DisplayVolume: View {
+    @ObservedObject var display: DisplayModel
+
+    var body: some View {
+        VolumeRow(value: display.isMuted ? 0 : display.value(.volume)) { display.set(.volume, to: $0) }
+    }
+}
+
+/// A small speaker, the slider, a loud speaker: macOS's volume row. Nil `onChange` greys it out.
+private struct VolumeRow: View {
+    let value: Double
+    let onChange: ((Double) -> Void)?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "speaker.fill").font(.system(size: 13))
+            Slider(value: Binding(get: { value }, set: { onChange?($0) }))
+                .tint(.primary)
+                .labelsHidden()
+                .accessibilityLabel("Volume")
+            Image(systemName: "speaker.wave.3.fill").font(.system(size: 13))
+        }
+        .foregroundStyle(.primary)
+        .disabled(onChange == nil)
+    }
+}
+
+/// The app's icon, which mutes it when clicked, beside its own slider.
+private struct AppRow: View {
+    let app: AppVolumeMixer.App
+    @ObservedObject var mixer: AppVolumeMixer
+
+    var body: some View {
+        let isMuted = mixer.isMuted(app)
+        HStack(spacing: 10) {
+            Group {
+                if let icon = app.icon { Image(nsImage: icon).resizable() } else { Image(systemName: "app.fill").resizable() }
+            }
+            .frame(width: 22, height: 22)
+            .opacity(isMuted ? 0.4 : 1)
+            .contentShape(Rectangle())
+            .onTapGesture { mixer.setMuted(!isMuted, for: app) }
+            .help(isMuted ? "Unmute \(app.name)" : "Mute \(app.name)")
+            Slider(value: Binding(get: { mixer.level(of: app) }, set: { mixer.setLevel($0, for: app) }))
+                .tint(.primary)
+                .labelsHidden()
+                .accessibilityLabel(app.name)
+        }
+        .help(app.name)
+    }
+}
+
+/// An output: its icon in a circle, white when it's the one in use, then its name.
+private struct OutputRow: View {
+    let output: SoundOutputs.Output
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        HoverRow(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: output.symbol)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                    .frame(width: 26, height: 26)
+                    .background(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary.opacity(0.15)), in: .circle)
+                Text(output.name).font(.system(size: 13)).lineLimit(1)
+            }
+        }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+private struct SectionHeader: View {
+    let title: String
+
+    var body: some View {
+        Text(title)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 14)
+            .padding(.top, 8)
+            .padding(.bottom, 6)
+    }
+}
+
+private struct SectionDivider: View {
+    var body: some View {
+        Divider().padding(.horizontal, 14)
+    }
+}
+
+/// A full-width row that highlights under the pointer, like a menu item.
+private struct HoverRow<Label: View>: View {
+    let action: () -> Void
+    @ViewBuilder var label: Label
+    @State private var isHovering = false
+
+    var body: some View {
+        Button(action: action) {
+            label
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                .background(isHovering ? AnyShapeStyle(.primary.opacity(0.08)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 7))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovering = $0 }
+    }
+}

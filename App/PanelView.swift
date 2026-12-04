@@ -27,7 +27,6 @@ struct PanelView: View {
                 .padding(.horizontal, 10)
                 .padding(.top, 10)
             }
-            AppsSection(mixer: .shared)
             if !keyboard.isActive {
                 KeyboardAccessBanner { keyboard.requestAccess() }
                     .padding(.top, 6)
@@ -101,54 +100,6 @@ private struct DisplaySection: View {
     }
 }
 
-/// A slider for each app playing sound, headed like the system panels' sections. Hidden while none is.
-private struct AppsSection: View {
-    @ObservedObject var mixer: AppVolumeMixer
-
-    var body: some View {
-        if !mixer.apps.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Apps")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 10)
-                VStack(spacing: 4) {
-                    ForEach(mixer.apps) { app in
-                        AppVolumeRow(app: app, mixer: mixer)
-                    }
-                }
-                .modifier(ModuleBackground())
-            }
-            .padding(.top, 10)
-        }
-    }
-}
-
-/// The app's icon, which mutes it when clicked, beside its level.
-private struct AppVolumeRow: View {
-    let app: AppVolumeMixer.App
-    @ObservedObject var mixer: AppVolumeMixer
-
-    var body: some View {
-        let isMuted = mixer.isMuted(app)
-        HStack(spacing: 12) {
-            Group {
-                if let icon = app.icon { Image(nsImage: icon).resizable() } else { Image(systemName: "app.fill").resizable() }
-            }
-            .frame(width: 22, height: 22)
-            .opacity(isMuted ? 0.4 : 1)
-            .contentShape(Rectangle())
-            .onTapGesture { mixer.setMuted(!isMuted, for: app) }
-            .help(isMuted ? "Unmute \(app.name)" : "Mute \(app.name)")
-            SegmentedTrack(value: mixer.level(of: app), style: .module) { mixer.setLevel($0, for: app) }
-                .foregroundStyle(.primary.opacity(0.8))
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(app.name)
-        .accessibilityValue(isMuted ? "Muted" : "\(Int((mixer.level(of: app) * 100).rounded())) percent")
-    }
-}
-
 /// A module's card inside the panel: a faint fill, since the panel itself is already glass.
 private struct ModuleBackground: ViewModifier {
     func body(content: Content) -> some View {
@@ -170,6 +121,7 @@ private struct MenuDivider: View {
 private struct SettingsSection: View {
     @State private var launchesAtLogin = LoginItem.isEnabled
     @AppStorage(ControlCenterOverlay.enabledKey) private var controlCenterSliders = false
+    @AppStorage(DisplayAssistantApp.soundMenuKey) private var showsSoundMenu = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -191,6 +143,11 @@ private struct SettingsSection: View {
                 // Registered, but macOS wants the user to allow it first.
                 if enabled, LoginItem.needsApproval { LoginItem.openSettings() }
             }
+            Toggle(isOn: $showsSoundMenu) {
+                Text("Sound in Menu Bar").font(.system(size: 13))
+            }
+            .toggleStyle(SettingSwitchStyle())
+            .help("A Sound menu with a slider for each app, to use in place of Apple's (hide that one in Control Center settings)")
             Toggle(isOn: $controlCenterSliders) {
                 Text("Control Center Sliders").font(.system(size: 13))
             }

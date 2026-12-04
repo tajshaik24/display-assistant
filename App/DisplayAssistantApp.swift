@@ -13,11 +13,23 @@ struct DisplayAssistantApp: App {
         return image
     }()
 
+    /// A Sound item of the app's own, to use in place of Apple's: the same view, with a slider per app.
+    static let soundMenuKey = "soundMenuBarItem"
+    @AppStorage(soundMenuKey) private var showsSoundMenu = false
+
     var body: some Scene {
         MenuBarExtra {
             PanelView(store: services.store, keyboard: services.keyboard)
         } label: {
             Image(nsImage: Self.menuBarIcon)
+        }
+        .menuBarExtraStyle(.window)
+
+        MenuBarExtra(isInserted: $showsSoundMenu) {
+            SoundView(outputs: .shared, mixer: .shared, store: services.store)
+        } label: {
+            Image(systemName: "speaker.wave.2.fill")
+                .accessibilityLabel("Sound")
         }
         .menuBarExtraStyle(.window)
     }

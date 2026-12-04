@@ -19,6 +19,8 @@ enum DisplayCommand: Equatable {
     case mute, unmute
     /// Opens the slider panel, since Control Center itself cannot host sliders.
     case showPanel
+    /// Opens the Sound view (volume, apps, outputs), in place of Control Center's expanded Sound module.
+    case showSound
     case setBrightness(percent: Int), setVolume(percent: Int)
 
     /// Wire format: the command name, then `:value` for the ones that carry a level.
@@ -29,6 +31,7 @@ enum DisplayCommand: Equatable {
         case ("mute", nil): self = .mute
         case ("unmute", nil): self = .unmute
         case ("showPanel", nil): self = .showPanel
+        case ("showSound", nil): self = .showSound
         case ("setBrightness", let percent?): self = .setBrightness(percent: percent)
         case ("setVolume", let percent?): self = .setVolume(percent: percent)
         default: return nil
@@ -40,6 +43,7 @@ enum DisplayCommand: Equatable {
         case .mute: "mute"
         case .unmute: "unmute"
         case .showPanel: "showPanel"
+        case .showSound: "showSound"
         case .setBrightness(let percent): "setBrightness:\(percent)"
         case .setVolume(let percent): "setVolume:\(percent)"
         }
