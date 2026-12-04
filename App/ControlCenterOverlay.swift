@@ -174,14 +174,29 @@ final class ControlCenterOverlay {
         }
         let layout = RowLayout(slider: frame, lower: nil, higher: nil)
         let now = ContinuousClock.now
-        if let last = lastLayout[key], !last.isClose(to: layout) { settleUntil[key] = now + Self.settleDelay }
+        // Where the tile sits in the grid, from when Control Center opened. Another module expanding moves
+        // it away (the module hides); coming back there is the grid returning, which Control Center fades
+        // in at once, so the module does too rather than waiting out a move.
+        let home = homeLayout[key] ?? layout
+        homeLayout[key] = home
+        let isHome = layout.isClose(to: home)
+        if let last = lastLayout[key], !last.isClose(to: layout) {
+            settleUntil[key] = isHome ? nil : now + Self.settleDelay
+            if isHome { module.hide() }
+        }
         lastLayout[key] = layout
         if let until = settleUntil[key], now < until {
             module.hide()
             return
         }
-        module.show(over: Self.cocoaRect(frame))
+        module.show(over: Self.cocoaRect(frame), fade: isHome && module.hasBeenShown ? Self.gridReturnFade : Self.openFade)
     }
+
+    private var homeLayout: [String: RowLayout] = [:]
+    /// Control Center fades in over about a tenth of a second when it opens, and its grid over about a
+    /// fifth when a module collapses back into it (measured from screen recordings).
+    private static let openFade: TimeInterval = 0.08
+    private static let gridReturnFade: TimeInterval = 0.2
 
     /// Control Center's window, the one with the app's tile, from the last scan (top-left coordinates).
     private var controlCenterFrame: CGRect?
@@ -204,9 +219,10 @@ final class ControlCenterOverlay {
         followed = [:]
         lastLayout = [:]
         settleUntil = [:]
+        homeLayout = [:]
         placed = []
         for overlay in overlays.values { overlay.hide() }
-        for module in modules.values { module.hide() }
+        for module in modules.values { module.reset() }
         editingMisses = 0
         schedule(every: Self.idleInterval)
     }

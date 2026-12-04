@@ -12,10 +12,10 @@ import SwiftUI
 struct TunedBackdrop: NSViewRepresentable {
     struct Tuning: Equatable {
         var blurRadius: Double = 30
-        var saturation: Double = 2.2
+        var saturation: Double = 1.5
         /// Multiplies each colour channel, then adds `brightness`.
-        var gain: Double = 1.05
-        var brightness: Double = 0.03
+        var gain: Double = 0.95
+        var brightness: Double = 0.05
     }
 
     var tuning = Tuning()

@@ -33,18 +33,23 @@ final class ModuleOverlay {
         _ = panel.contentView?.fittingSize
     }
 
-    /// Shows the module exactly over `frame`, the tile's frame in AppKit's screen coordinates.
-    func show(over frame: CGRect) {
+    /// Whether the module has been shown since Control Center opened.
+    private(set) var hasBeenShown = false
+
+    /// Shows the module exactly over `frame`, the tile's frame in AppKit's screen coordinates, fading in
+    /// over `fade` to keep pace with Control Center.
+    func show(over frame: CGRect, fade: TimeInterval) {
         if frame != shownFrame {
             shownFrame = frame
             panel.setFrame(frame, display: true)
         }
         guard !panel.isVisible else { return }
+        hasBeenShown = true
         SoundOutputs.shared.start()
         panel.alphaValue = 0
         panel.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.12
+            context.duration = fade
             panel.animator().alphaValue = 1
         }
     }
@@ -54,6 +59,12 @@ final class ModuleOverlay {
         panel.orderOut(nil)
         shownFrame = nil
         hover.isHovering = false
+    }
+
+    /// Control Center closed: the next showing is an opening again.
+    func reset() {
+        hide()
+        hasBeenShown = false
     }
 }
 
