@@ -1,5 +1,6 @@
 import AppKit
 import DisplayKit
+import OSLog
 import WidgetKit
 
 /// Tracks controllable displays, routes commands to them and keeps their brightness in sync.
@@ -104,6 +105,14 @@ final class DisplayStore: ObservableObject {
         case .showSound:
             QuickPanel.shared.show(.sound)
             return
+        case .replaceSound, .restoreSound:
+            do {
+                try command == .replaceSound ? ControlCenterLayout.replaceSound() : ControlCenterLayout.restoreSound()
+            } catch {
+                Logger(subsystem: "com.tajshaik.DisplayAssistant", category: "ControlCenterLayout")
+                    .error("\(command.string, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+            }
+            return
         case .setBrightness: control = .brightness
         case .setVolume, .mute, .unmute: control = .volume
         }
@@ -113,7 +122,7 @@ final class DisplayStore: ObservableObject {
             case .setBrightness(let percent), .setVolume(let percent): display.set(control, to: Double(percent) / 100)
             case .mute: display.setMuted(true)
             case .unmute: display.setMuted(false)
-            case .showPanel, .showSound: break
+            case .showPanel, .showSound, .replaceSound, .restoreSound: break
             }
         }
         if let display = targets.first { HUD.shared.show(control, for: display) }

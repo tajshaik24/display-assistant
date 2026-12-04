@@ -153,7 +153,26 @@ private struct SettingsSection: View {
             }
             .toggleStyle(SettingSwitchStyle())
             .help("Makes Control Center's Sound and Display sliders work for monitors macOS can't adjust")
+            Toggle(isOn: Binding(get: { replacesSound }, set: setReplacesSound)) {
+                Text("Replace Sound in Control Center").font(.system(size: 13))
+            }
+            .toggleStyle(SettingSwitchStyle())
+            .help("Swaps Apple's Sound module for Display Assistant's, with a slider for each app. Control Center restarts for a moment, and Apple's comes back when you quit.")
         }
+        .onReceive(NotificationCenter.default.publisher(for: ControlCenterLayout.didChange)) { _ in
+            replacesSound = ControlCenterLayout.isSoundReplaced
+        }
+    }
+
+    @State private var replacesSound = ControlCenterLayout.isSoundReplaced
+
+    private func setReplacesSound(_ replace: Bool) {
+        do {
+            try replace ? ControlCenterLayout.replaceSound() : ControlCenterLayout.restoreSound()
+        } catch {
+            NSAlert(error: error).runModal()
+        }
+        replacesSound = ControlCenterLayout.isSoundReplaced
     }
 }
 

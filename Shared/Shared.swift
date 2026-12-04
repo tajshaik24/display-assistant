@@ -21,6 +21,8 @@ enum DisplayCommand: Equatable {
     case showPanel
     /// Opens the Sound view (volume, apps, outputs), in place of Control Center's expanded Sound module.
     case showSound
+    /// Swaps Apple's Sound module in Control Center for the Display Sound tile, or puts it back.
+    case replaceSound, restoreSound
     case setBrightness(percent: Int), setVolume(percent: Int)
 
     /// Wire format: the command name, then `:value` for the ones that carry a level.
@@ -32,6 +34,8 @@ enum DisplayCommand: Equatable {
         case ("unmute", nil): self = .unmute
         case ("showPanel", nil): self = .showPanel
         case ("showSound", nil): self = .showSound
+        case ("replaceSound", nil): self = .replaceSound
+        case ("restoreSound", nil): self = .restoreSound
         case ("setBrightness", let percent?): self = .setBrightness(percent: percent)
         case ("setVolume", let percent?): self = .setVolume(percent: percent)
         default: return nil
@@ -44,6 +48,8 @@ enum DisplayCommand: Equatable {
         case .unmute: "unmute"
         case .showPanel: "showPanel"
         case .showSound: "showSound"
+        case .replaceSound: "replaceSound"
+        case .restoreSound: "restoreSound"
         case .setBrightness(let percent): "setBrightness:\(percent)"
         case .setVolume(let percent): "setVolume:\(percent)"
         }

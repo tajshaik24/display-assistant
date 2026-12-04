@@ -51,5 +51,6 @@ final class Services {
         _ = Updater.shared
         ControlCenterOverlay.shared.start()
         AppVolumeMixer.shared.start()
+        ControlCenterLayout.start()
     }
 }
