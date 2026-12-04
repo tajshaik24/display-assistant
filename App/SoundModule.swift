@@ -18,11 +18,20 @@ final class ModuleOverlay {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.hidesOnDeactivate = false
         panel.becomesKeyOnlyIfNeeded = true
-        panel.contentView = ModuleHostingView(rootView: SoundModuleView(
-            outputs: .shared, store: .shared, expand: { QuickPanel.shared.show(.sound) }
+        let view = ModuleHostingView(rootView: SoundModuleView(
+            outputs: .shared, store: .shared, hover: hover, expand: { QuickPanel.shared.show(.sound) }
         ))
+        view.hover = hover
+        panel.contentView = view
         return panel
     }()
+
+    private let hover = HoverState()
+
+    /// Builds the window and its view now, so showing it later is immediate.
+    func prepare() {
+        _ = panel.contentView?.fittingSize
+    }
 
     /// Shows the module exactly over `frame`, the tile's frame in AppKit's screen coordinates.
     func show(over frame: CGRect) {
@@ -44,7 +53,14 @@ final class ModuleOverlay {
         guard panel.isVisible else { return }
         panel.orderOut(nil)
         shownFrame = nil
+        hover.isHovering = false
     }
+}
+
+/// Whether the pointer is over the module, for the chevron Control Center shows on expandable modules.
+@MainActor
+final class HoverState: ObservableObject {
+    @Published var isHovering = false
 }
 
 private final class ModulePanel: NSPanel {
@@ -52,9 +68,31 @@ private final class ModulePanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-/// Lets the first click act, rather than only bringing the window forward.
+/// Lets the first click act, rather than only bringing the window forward, and follows the pointer
+/// even though the window is never key (SwiftUI's own hover only works in the key window).
 private final class ModuleHostingView<Content: View>: NSHostingView<Content> {
+    var hover: HoverState?
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for area in trackingAreas where area.userInfo?["module"] != nil { removeTrackingArea(area) }
+        addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self, userInfo: ["module": true]
+        ))
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        withAnimation(.easeOut(duration: 0.15)) { hover?.isHovering = true }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        withAnimation(.easeOut(duration: 0.15)) { hover?.isHovering = false }
+    }
 }
 
 /// Apple's Sound module, measured from its 292 × 64 layout: the heading at the top left, the volume row
@@ -62,6 +100,7 @@ private final class ModuleHostingView<Content: View>: NSHostingView<Content> {
 struct SoundModuleView: View {
     @ObservedObject var outputs: SoundOutputs
     @ObservedObject var store: DisplayStore
+    @ObservedObject var hover: HoverState
     let expand: () -> Void
 
     /// Control Center's module corners, from its 64-point-high modules.
@@ -72,11 +111,20 @@ struct SoundModuleView: View {
             Color.clear
                 .contentShape(Rectangle())
                 .onTapGesture(perform: expand)
-            Text("Sound")
-                .font(.system(size: 13, weight: .bold))
-                .padding(.leading, 16)
-                .padding(.top, 9)
-                .allowsHitTesting(false)
+            // The heading, and on hover the chevron Control Center puts on modules that expand: 15 points
+            // in from the right, level with the heading.
+            HStack {
+                Text("Sound").font(.system(size: 13, weight: .bold))
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.primary.opacity(0.8))
+                    .opacity(hover.isHovering ? 1 : 0)
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, 15)
+            .padding(.top, 9)
+            .allowsHitTesting(false)
             HStack(spacing: 10) {
                 CurrentVolumeRow(outputs: outputs, store: store)
                 Button(action: expand) {

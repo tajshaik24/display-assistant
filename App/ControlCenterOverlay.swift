@@ -84,6 +84,11 @@ final class ControlCenterOverlay {
 
     func start() {
         schedule(every: Self.idleInterval)
+        // Built ahead, so the first opening doesn't wait for the window to be made.
+        if ControlCenterLayout.isSoundReplaced, modules["sound-tile"] == nil {
+            modules["sound-tile"] = ModuleOverlay()
+            modules["sound-tile"]?.prepare()
+        }
     }
 
     private func schedule(every interval: TimeInterval) {
@@ -93,7 +98,49 @@ final class ControlCenterOverlay {
         }
     }
 
+    // MARK: - Hearing from Control Center
+
+    /// Control Center's Accessibility notifications, so opening and closing are seen the moment they
+    /// happen rather than at the next poll. Remade when Control Center restarts.
+    private var observer: AXObserver?
+    private var observedPID: pid_t = 0
+    private static let notifications = [
+        kAXWindowCreatedNotification, kAXUIElementDestroyedNotification,
+        kAXFocusedWindowChangedNotification, kAXFocusedUIElementChangedNotification,
+    ]
+
+    private func observeControlCenter() {
+        guard AXIsProcessTrusted(),
+              let app = NSRunningApplication.runningApplications(withBundleIdentifier: Self.bundleID).first,
+              app.processIdentifier != observedPID else { return }
+        if let observer {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .defaultMode)
+        }
+        observer = nil
+        observedPID = app.processIdentifier
+        var created: AXObserver?
+        let callback: AXObserverCallback = { _, _, _, refcon in
+            guard let refcon else { return }
+            let overlay = Unmanaged<ControlCenterOverlay>.fromOpaque(refcon).takeUnretainedValue()
+            MainActor.assumeIsolated { overlay.controlCenterChanged() }
+        }
+        guard AXObserverCreate(app.processIdentifier, callback, &created) == .success, let created else { return }
+        let element = AXUIElementCreateApplication(app.processIdentifier)
+        let refcon = Unmanaged.passUnretained(self).toOpaque()
+        for notification in Self.notifications {
+            AXObserverAddNotification(created, element, notification as CFString, refcon)
+        }
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(created), .defaultMode)
+        observer = created
+    }
+
+    private func controlCenterChanged() {
+        needsRescan = true
+        tick()
+    }
+
     private func tick() {
+        observeControlCenter()
         let windows = isEnabled || ControlCenterLayout.isSoundReplaced ? controlCenterWindows() : []
         guard !windows.isEmpty else {
             if isTracking { stopTracking() }
