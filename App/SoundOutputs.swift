@@ -15,6 +15,8 @@ final class SoundOutputs: ObservableObject {
         let symbol: String
         /// A monitor over DisplayPort or HDMI, whose volume only the app can set.
         let isDisplay: Bool
+        /// Where it goes in the list: built-in first, AirPlay last.
+        var order = 1
     }
 
     @Published private(set) var outputs: [Output] = []
@@ -73,8 +75,9 @@ final class SoundOutputs: ObservableObject {
     private func refresh() {
         let system = AudioObjectID(kAudioObjectSystemObject)
         let devices: [AudioDeviceID] = Self.array(system, kAudioHardwarePropertyDevices)
+        // As Control Center lists them: the Mac's own speakers, then other devices by name, AirPlay last.
         let updated = devices.compactMap(Self.output(for:))
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            .sorted { ($0.order, $0.name.lowercased()) < ($1.order, $1.name.lowercased()) }
         if updated != outputs { outputs = updated }
         let device: AudioDeviceID = Self.value(system, kAudioHardwarePropertyDefaultOutputDevice) ?? kAudioObjectUnknown
         if device != current {
@@ -93,7 +96,9 @@ final class SoundOutputs: ObservableObject {
         guard transport != kAudioDeviceTransportTypeAggregate, transport != kAudioDeviceTransportTypeVirtual,
               let name: Unmanaged<CFString> = value(device, kAudioObjectPropertyName) else { return nil }
         let isDisplay = transport == kAudioDeviceTransportTypeDisplayPort || transport == kAudioDeviceTransportTypeHDMI
-        return Output(id: device, name: name.takeRetainedValue() as String, symbol: symbol(for: transport), isDisplay: isDisplay)
+        var output = Output(id: device, name: name.takeRetainedValue() as String, symbol: symbol(for: transport), isDisplay: isDisplay)
+        output.order = transport == kAudioDeviceTransportTypeBuiltIn ? 0 : transport == kAudioDeviceTransportTypeAirPlay ? 2 : 1
+        return output
     }
 
     /// The icon Sound settings shows for each kind of output.

@@ -109,6 +109,7 @@ struct ControlSlider<Accessory: View>: View {
 /// in the label colour, and the large icon, as in Control Center's Sound and Display modules. The small
 /// icon mutes, where there's something to mute.
 struct LevelRow: View {
+    @Environment(\.isExpandedModule) private var isExpanded
     let control: DisplayModel.Control
     let value: Double
     var isMuted = false
@@ -118,9 +119,10 @@ struct LevelRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
+            // An expanded module's icons are a size up (measured from screen recordings).
             Image(systemName: isMuted ? "speaker.slash.fill" : control.lowerSymbol)
-                .font(.system(size: 12, weight: .medium))
-                .frame(width: 12)
+                .font(.system(size: isExpanded ? 15 : 12, weight: .medium))
+                .frame(width: isExpanded ? 15 : 12)
                 .contentShape(Rectangle())
                 .onTapGesture { onIconTap?() }
                 .allowsHitTesting(onIconTap != nil)
@@ -129,8 +131,8 @@ struct LevelRow: View {
                 .accessibilityHidden(onIconTap == nil)
             ControlCenterSlider(value: isMuted ? 0 : value, label: control.title, onChange: onChange)
             Image(systemName: control.higherSymbol)
-                .font(.system(size: 13, weight: .medium))
-                .frame(width: 20)
+                .font(.system(size: isExpanded ? 15 : 13, weight: .medium))
+                .frame(width: isExpanded ? 22 : 20)
                 .accessibilityHidden(true)
         }
         .foregroundStyle(.primary)
@@ -139,6 +141,7 @@ struct LevelRow: View {
 
 /// The slider Control Center draws: macOS's own, filled in the label colour. Nil `onChange` greys it out.
 struct ControlCenterSlider: View {
+    @Environment(\.isExpandedModule) private var isExpanded
     let value: Double
     let label: String
     let onChange: ((Double) -> Void)?
@@ -146,6 +149,11 @@ struct ControlCenterSlider: View {
     var body: some View {
         Slider(value: Binding(get: { value }, set: { onChange?($0) }))
             .tint(.primary)
+            // On an expanded module's darker glass, Apple's track is lighter than the system's: a
+            // brightness of 91 over 46 where the system's is 65 (measured from screen recordings).
+            .background {
+                if isExpanded { Capsule().fill(.white.opacity(0.14)).frame(height: 6) }
+            }
             .labelsHidden()
             .accessibilityLabel(label)
             .disabled(onChange == nil)
@@ -276,4 +284,10 @@ struct CircleToggle<Glyph: View>: View {
         .accessibilityAddTraits(.isToggle)
         .animation(.snappy(duration: 0.15), value: isOn)
     }
+}
+
+extension EnvironmentValues {
+    /// Inside an expanded module (the Sound view), where Control Center draws its sliders a little larger
+    /// and lighter than in the grid.
+    @Entry var isExpandedModule = false
 }

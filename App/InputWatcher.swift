@@ -37,7 +37,9 @@ final class InputWatcher {
         guard let port = CGEvent.tapCreate(
             tap: .cghidEventTap,
             place: .headInsertEventTap,
-            options: .listenOnly,
+            // An active tap that passes everything through: Accessibility allows it, where a listen-only tap
+            // also needs Input Monitoring.
+            options: .defaultTap,
             eventsOfInterest: mask,
             callback: callback,
             userInfo: Unmanaged.passUnretained(self).toOpaque()

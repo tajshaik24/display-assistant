@@ -23,12 +23,12 @@ struct SoundView: View {
             Text("Sound")
                 .font(.system(size: 13, weight: .bold))
                 .padding(.horizontal, 14)
-                .padding(.top, 16)
+                .padding(.top, 13.5)
                 .contentShape(Rectangle())
                 .onTapGesture { onTitleTap?() }
             CurrentVolumeRow(outputs: outputs, store: store)
                 .padding(.horizontal, 14)
-                .padding(.top, 11)
+                .padding(.top, 9.5)
                 .padding(.bottom, 10)
             if !mixer.apps.isEmpty {
                 SectionDivider()
@@ -54,13 +54,17 @@ struct SoundView: View {
                 }
             }
             .padding(.horizontal, 6)
-            .padding(.bottom, 6)
+            .padding(.bottom, 4.5)
             SectionDivider()
             HoverRow { NSWorkspace.shared.open(Self.soundSettingsURL) } label: {
                 Text("Sound Settings…").font(.system(size: 13))
             }
-            .padding(6)
+            .padding(.horizontal, 6)
+            .padding(.top, 4.5)
+            .padding(.bottom, 6)
         }
+        // Spacing measured against Apple's expanded Sound module, frame by frame.
+        .environment(\.isExpandedModule, true)
         .frame(width: width)
         .frame(maxWidth: width == nil ? .infinity : nil, alignment: .leading)
         .onAppear {
@@ -217,8 +221,8 @@ private struct SectionHeader: View {
             .font(.system(size: 12, weight: .semibold))
             .foregroundStyle(.secondary)
             .padding(.horizontal, 14)
-            .padding(.top, 8)
-            .padding(.bottom, 6)
+            .padding(.top, 6)
+            .padding(.bottom, 5)
     }
 }
 
@@ -238,7 +242,7 @@ private struct HoverRow<Label: View>: View {
         Button(action: action) {
             label
                 .padding(.horizontal, 8)
-                .padding(.vertical, 4)
+                .padding(.vertical, 3)
                 .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
                 .background(isHovering ? AnyShapeStyle(.primary.opacity(0.08)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 7))
                 .contentShape(Rectangle())

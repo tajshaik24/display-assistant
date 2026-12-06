@@ -171,6 +171,7 @@ final class ControlCenterOverlay {
         switch input {
         case .click(let point):
             // Accessibility frames and the event's location both have their origin at the top left.
+            Self.log.notice("Click at \(point.debugDescription, privacy: .public) while Control Center is open")
             guard let frame = self.controlCenterFrame, !frame.contains(point) else { return }
             self.controlCenterClosing()
         case .key(let keyCode):

@@ -69,7 +69,10 @@ final class ControlCenterDetail {
         watchForDismissal()
     }
 
-    private static let outset: CGFloat = 12
+    /// How much wider than the module Apple's expanded view is, each side.
+    private static let outset: CGFloat = 8
+    /// Apple's expanded modules have smaller corners than the grid's.
+    static let cornerRadius: CGFloat = 16
     /// Where the view grew from, which it shrinks back into as it closes.
     private var tile: CGRect?
     /// Where the view sits while open.
@@ -175,8 +178,8 @@ private struct DetailView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             // Apple's expanded modules are a bluish grey over a dark desktop, around rgb(38, 39, 58), with a
             // fainter rim than the grid's modules.
-            .modifier(ModuleGlass(cornerRadius: SoundModuleView.cornerRadius,
+            .modifier(ModuleGlass(cornerRadius: ControlCenterDetail.cornerRadius,
                                   tuning: .init(blurRadius: 40, saturation: 1.6, gain: 0.7, brightness: 0.12),
-                                  rim: 0.18))
+                                  rim: 0.3))
     }
 }
