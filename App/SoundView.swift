@@ -1,4 +1,5 @@
 import AppKit
+import CoreAudio
 import SwiftUI
 
 /// The Sound module's expanded view, as macOS draws it, plus a slider for each app playing: the volume,
@@ -27,7 +28,7 @@ struct SoundView: View {
                 SectionDivider()
                 SectionHeader(title: "Apps")
                 VStack(spacing: 6) {
-                    ForEach(mixer.apps) { AppRow(app: $0, mixer: mixer) }
+                    ForEach(mixer.apps) { AppRow(app: $0, mixer: mixer, outputs: outputs) }
                 }
                 .padding(.horizontal, 14)
                 .padding(.bottom, 10)
@@ -92,10 +93,11 @@ private struct VolumeRow: View {
     }
 }
 
-/// The app's icon, which mutes it when clicked, beside its own slider.
+/// The app's icon, which mutes it when clicked, its own slider, and the output it plays on.
 private struct AppRow: View {
     let app: AppVolumeMixer.App
     @ObservedObject var mixer: AppVolumeMixer
+    @ObservedObject var outputs: SoundOutputs
 
     var body: some View {
         let isMuted = mixer.isMuted(app)
@@ -109,8 +111,46 @@ private struct AppRow: View {
             .onTapGesture { mixer.setMuted(!isMuted, for: app) }
             .help(isMuted ? "Unmute \(app.name)" : "Mute \(app.name)")
             ControlCenterSlider(value: mixer.level(of: app), label: app.name) { mixer.setLevel($0, for: app) }
+            AppOutputMenu(app: app, mixer: mixer, outputs: outputs)
         }
         .help(app.name)
+    }
+}
+
+/// Which output an app plays on: the system's, or one chosen for it. Shows the output's icon, filled
+/// white when the app was sent somewhere of its own, as Control Center marks the output in use.
+private struct AppOutputMenu: View {
+    let app: AppVolumeMixer.App
+    @ObservedObject var mixer: AppVolumeMixer
+    @ObservedObject var outputs: SoundOutputs
+
+    var body: some View {
+        let chosen = mixer.output(of: app)
+        let shown = outputs.outputs.first { $0.id == (chosen ?? outputs.current) }
+        Menu {
+            Picker("Output", selection: Binding(get: { chosen }, set: { mixer.setOutput($0, for: app) })) {
+                Text("System Output\(outputs.currentOutput.map { " (\($0.name))" } ?? "")")
+                    .tag(AudioDeviceID?.none)
+                Divider()
+                ForEach(outputs.outputs) { output in
+                    Text(output.name).tag(AudioDeviceID?.some(output.id))
+                }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            Image(systemName: shown?.symbol ?? "speaker.wave.2.fill")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(chosen == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(.tint))
+                .frame(width: 22, height: 22)
+                .background(chosen == nil ? AnyShapeStyle(.primary.opacity(0.15)) : AnyShapeStyle(.white), in: .circle)
+                .contentShape(.circle)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("\(app.name) plays on \(shown?.name ?? "the system output")")
     }
 }
 

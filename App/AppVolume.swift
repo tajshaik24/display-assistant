@@ -2,11 +2,12 @@ import AppKit
 import CoreAudio
 import OSLog
 
-/// Per-app volume: lists the apps playing sound, and plays an app quieter than the rest when asked.
+/// Per-app volume and output: lists the apps playing sound, and plays an app quieter than the rest, or
+/// on another output, when asked.
 ///
-/// An app left at full volume is never touched. Turned down (or muted), its sound is captured with a
-/// Core Audio process tap, which silences it at the source, and played again at the chosen level on the
-/// current output, through a private aggregate device. That adds a few milliseconds of delay, and needs
+/// An app left at full volume on the system's output is never touched. Otherwise its sound is captured
+/// with a Core Audio process tap, which silences it at the source, and played again at the chosen level
+/// on the chosen output, through a private aggregate device. That adds a few milliseconds of delay, and needs
 /// the System Audio Recording permission, asked for the first time an app is turned down.
 @MainActor
 final class AppVolumeMixer: ObservableObject {
@@ -25,6 +26,14 @@ final class AppVolumeMixer: ObservableObject {
     /// Chosen levels by bundle ID, so an app keeps its level while it stops and starts playing.
     @Published private(set) var levels: [String: Double] = [:]
     @Published private(set) var muted: Set<String> = []
+    /// Chosen outputs by bundle ID, as device UIDs, which stay the same when a device reconnects.
+    /// An app without one follows the system's output. Kept between launches.
+    @Published private(set) var routes: [String: String] =
+        UserDefaults.standard.dictionary(forKey: AppVolumeMixer.routesKey) as? [String: String] ?? [:] {
+        didSet { UserDefaults.standard.set(routes, forKey: Self.routesKey) }
+    }
+
+    private static let routesKey = "appOutputRoutes"
 
     fileprivate static let log = Logger(subsystem: "com.tajshaik.DisplayAssistant", category: "AppVolume")
 
@@ -40,11 +49,14 @@ final class AppVolumeMixer: ObservableObject {
         refresh()
         // Process list and output changes arrive on Core Audio's own queue.
         let system = AudioObjectID(kAudioObjectSystemObject)
-        for selector in [kAudioHardwarePropertyProcessObjectList, kAudioHardwarePropertyDefaultOutputDevice] {
+        for selector in [kAudioHardwarePropertyProcessObjectList, kAudioHardwarePropertyDefaultOutputDevice,
+                         kAudioHardwarePropertyDevices] {
             var address = CoreAudioProperty.address(selector)
             AudioObjectAddPropertyListenerBlock(system, &address, .main) { [weak self] _, _ in
                 MainActor.assumeIsolated {
-                    if selector == kAudioHardwarePropertyDefaultOutputDevice { self?.rebuildTaps() }
+                    // Taps play to a device of their own choosing: the output changing, or a chosen
+                    // device leaving or coming back, means remaking them.
+                    if selector != kAudioHardwarePropertyProcessObjectList { self?.rebuildTaps() }
                     self?.refresh()
                 }
             }
@@ -74,6 +86,20 @@ final class AppVolumeMixer: ObservableObject {
     func setMuted(_ isMuted: Bool, for app: App) {
         guard let bundleID = bundleIDs[app.id] else { return }
         if isMuted { muted.insert(bundleID) } else { muted.remove(bundleID) }
+        apply(to: app)
+    }
+
+    /// The output the app was sent to, or nil if it follows the system's. A chosen output that's
+    /// disconnected counts as nil until it's back.
+    func output(of app: App) -> AudioDeviceID? {
+        guard let bundleID = bundleIDs[app.id], let uid = routes[bundleID] else { return nil }
+        return CoreAudioProperty.device(uid: uid)
+    }
+
+    /// Sends the app to `output`, or back to the system's output with nil.
+    func setOutput(_ output: AudioDeviceID?, for app: App) {
+        guard let bundleID = bundleIDs[app.id] else { return }
+        routes[bundleID] = output.flatMap(CoreAudioProperty.uid(of:))
         apply(to: app)
     }
 
@@ -117,19 +143,21 @@ final class AppVolumeMixer: ObservableObject {
 
     private func apply(to app: App, rebuild: Bool = false) {
         let level = Float(self.level(of: app))
-        if level >= 0.999 {
+        let system = CoreAudioProperty.defaultOutputUID
+        let output = self.output(of: app).flatMap(CoreAudioProperty.uid(of:)) ?? system
+        if level >= 0.999, output == system {
             taps[app.id]?.stop()
             taps[app.id] = nil
             return
         }
-        if let tap = taps[app.id], !rebuild {
+        if let tap = taps[app.id], !rebuild, tap.outputUID == output {
             tap.gain = level
             return
         }
         taps[app.id]?.stop()
         taps[app.id] = nil
         do {
-            let tap = try AppTap(processes: app.processes, name: app.name)
+            let tap = try AppTap(processes: app.processes, name: app.name, outputUID: output)
             tap.gain = level
             taps[app.id] = tap
         } catch {
@@ -137,15 +165,18 @@ final class AppVolumeMixer: ObservableObject {
         }
     }
 
-    /// The output changed: taps play to the old one, so each is made again for the new one.
+    /// The system's output changed, or a device came or went: each app whose sound should now go
+    /// somewhere else is moved there.
     private func rebuildTaps() {
-        for app in apps where taps[app.id] != nil { apply(to: app, rebuild: true) }
+        for app in apps { apply(to: app) }
     }
 }
 
-/// One app's captured sound, played back on the default output at `gain`.
+/// One app's captured sound, played back on an output (the system's, unless given) at `gain`.
 private final class AppTap {
     let processes: [AudioObjectID]
+    /// The device played to.
+    let outputUID: String
     /// Read on the audio thread; a Float store is atomic on Apple silicon and Intel alike.
     var gain: Float {
         get { gainStorage.pointee }
@@ -163,8 +194,10 @@ private final class AppTap {
         var errorDescription: String? { "\(step) failed (\(status))" }
     }
 
-    init(processes: [AudioObjectID], name: String) throws {
+    init(processes: [AudioObjectID], name: String, outputUID: String?) throws {
         self.processes = processes
+        self.outputUID = outputUID ?? ""
+
         gainStorage.initialize(to: 1)
 
         let description = CATapDescription(stereoMixdownOfProcesses: processes)
@@ -174,7 +207,7 @@ private final class AppTap {
         description.muteBehavior = .mutedWhenTapped
         try check("Creating the tap", AudioHardwareCreateProcessTap(description, &tapID))
 
-        guard let outputUID = CoreAudioProperty.defaultOutputUID else {
+        guard let outputUID, !outputUID.isEmpty else {
             stop()
             throw Failure(step: "Finding the output", status: kAudioHardwareBadDeviceError)
         }
@@ -297,9 +330,26 @@ private enum CoreAudioProperty {
 
     static var defaultOutputUID: String? {
         guard let device: AudioDeviceID = value(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultOutputDevice),
-              device != kAudioObjectUnknown,
-              let uid: Unmanaged<CFString> = value(device, kAudioDevicePropertyDeviceUID) else { return nil }
+              device != kAudioObjectUnknown else { return nil }
+        return uid(of: device)
+    }
+
+    static func uid(of device: AudioDeviceID) -> String? {
+        guard let uid: Unmanaged<CFString> = value(device, kAudioDevicePropertyDeviceUID) else { return nil }
         return uid.takeRetainedValue() as String
+    }
+
+    /// The connected device with this UID, if any.
+    static func device(uid: String) -> AudioDeviceID? {
+        var address = address(kAudioHardwarePropertyTranslateUIDToDevice)
+        var uid = uid as CFString
+        var device = AudioDeviceID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        let status = withUnsafeMutablePointer(to: &uid) { pointer in
+            AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address,
+                                       UInt32(MemoryLayout<CFString>.size), pointer, &size, &device)
+        }
+        return status == noErr && device != kAudioObjectUnknown ? device : nil
     }
 }
 
