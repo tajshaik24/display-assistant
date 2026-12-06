@@ -10,6 +10,8 @@ struct SoundView: View {
     @ObservedObject var store: DisplayStore
     /// Fixed for the menu bar; nil fills the space given, as inside Control Center.
     var width: CGFloat? = 320
+    /// Clicking the heading, as in Control Center, where it goes back to the grid.
+    var onTitleTap: (() -> Void)? = nil
 
     /// The app whose outputs are listed under it, if any; one at a time.
     @State private var listingOutputsFor: pid_t?
@@ -22,6 +24,8 @@ struct SoundView: View {
                 .font(.system(size: 13, weight: .bold))
                 .padding(.horizontal, 14)
                 .padding(.top, 16)
+                .contentShape(Rectangle())
+                .onTapGesture { onTitleTap?() }
             CurrentVolumeRow(outputs: outputs, store: store)
                 .padding(.horizontal, 14)
                 .padding(.top, 11)

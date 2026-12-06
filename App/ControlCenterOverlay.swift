@@ -164,30 +164,26 @@ final class ControlCenterOverlay {
         updateModules()
     }
 
-    private var closeMonitors: [Any] = []
+    /// Sees the click or key that closes Control Center as it's made. `NSEvent`'s monitors miss a click
+    /// on Control Center's own menu bar item, which closes it too.
+    private lazy var closeWatcher = InputWatcher { [weak self] input in
+        guard let self, self.isTracking else { return }
+        switch input {
+        case .click(let point):
+            // Accessibility frames and the event's location both have their origin at the top left.
+            guard let frame = self.controlCenterFrame, !frame.contains(point) else { return }
+            self.controlCenterClosing()
+        case .key(let keyCode):
+            if keyCode == 53 { self.controlCenterClosing() }
+        }
+    }
 
-    /// Control Center closes on a click outside it or on Escape, fading out as it goes; its window stays in
-    /// the tree until the fade is done, so the module starts its own fade on the click or key, to keep pace.
+    /// Control Center closes on a click outside it (its menu bar item included) or on Escape, fading out as
+    /// it goes; its window stays in the tree until the fade is done, so the app's parts start their own
+    /// fade on the click or key, to keep pace.
     private func watchForClosing() {
-        closeMonitors.forEach(NSEvent.removeMonitor)
-        closeMonitors = []
-        if let clicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                let point = NSEvent.mouseLocation
-                let frame = self.controlCenterFrame.map(Self.cocoaRect)
-                Self.log.notice("Click at \(point.debugDescription, privacy: .public); Control Center at \(frame?.debugDescription ?? "unknown", privacy: .public)")
-                guard let frame, !frame.contains(point) else { return }
-                self.controlCenterClosing()
-            }
-        }) { closeMonitors.append(clicks) }
-        if let keys = NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
-            MainActor.assumeIsolated {
-                Self.log.notice("Key \(event.keyCode, privacy: .public) while Control Center is open")
-                if event.keyCode == 53 { self?.controlCenterClosing() }
-            }
-        }) { closeMonitors.append(keys) }
-        Self.log.notice("Watching for Control Center closing: \(self.closeMonitors.count, privacy: .public) monitors")
+        closeWatcher.start()
+        if !closeWatcher.isRunning { Self.log.error("Couldn't watch for Control Center closing") }
     }
 
     private func controlCenterClosing() {
@@ -311,8 +307,7 @@ final class ControlCenterOverlay {
         shownSinceOpening = []
         isAwayFromGrid = false
         fadingUntil = nil
-        closeMonitors.forEach(NSEvent.removeMonitor)
-        closeMonitors = []
+        closeWatcher.stop()
         placed = []
         for overlay in overlays.values { overlay.hide() }
         for module in modules.values { module.hide() }

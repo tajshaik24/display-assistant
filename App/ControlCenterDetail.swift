@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import SwiftUI
 
 /// The Sound module expanded, as Control Center shows an expanded module: the grid fades away and the
@@ -104,6 +105,29 @@ final class ControlCenterDetail {
         }
     }
 
+    /// Closes the view and opens Control Center again, as clicking an expanded module's heading goes back
+    /// to the grid. The app's module appears over its tile as Control Center opens.
+    func returnToControlCenter() {
+        hide()
+        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.controlcenter").first else { return }
+        let element = AXUIElementCreateApplication(app.processIdentifier)
+        var extras: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, "AXExtrasMenuBar" as CFString, &extras) == .success,
+              let extras, CFGetTypeID(extras) == AXUIElementGetTypeID() else { return }
+        var children: CFTypeRef?
+        AXUIElementCopyAttributeValue(extras as! AXUIElement, kAXChildrenAttribute as CFString, &children)
+        let item = (children as? [AXUIElement] ?? []).first { item in
+            var identifier: CFTypeRef?
+            AXUIElementCopyAttributeValue(item, kAXIdentifierAttribute as CFString, &identifier)
+            return identifier as? String == "com.apple.menuextra.controlcenter"
+        }
+        guard let item else {
+            ControlCenterOverlay.log.error("Couldn't find Control Center's menu bar item")
+            return
+        }
+        AXUIElementPerformAction(item, kAXPressAction as CFString)
+    }
+
     /// Escape, which Control Center takes as closing; it fades its grid out as it goes.
     private func closeControlCenter() {
         guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.controlcenter").first else { return }
@@ -141,7 +165,8 @@ private final class DetailHostingView<Content: View>: NSHostingView<Content> {
 
 private struct DetailView: View {
     var body: some View {
-        SoundView(outputs: .shared, mixer: .shared, store: .shared, width: nil)
+        SoundView(outputs: .shared, mixer: .shared, store: .shared, width: nil,
+                  onTitleTap: { ControlCenterDetail.shared.returnToControlCenter() })
             // Its own height, whatever the window's, so the window can follow it.
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { height in
