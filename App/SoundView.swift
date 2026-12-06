@@ -1,5 +1,4 @@
 import AppKit
-import CoreAudio
 import SwiftUI
 
 /// The Sound module's expanded view, as macOS draws it, plus a slider for each app playing: the volume,
@@ -11,6 +10,9 @@ struct SoundView: View {
     @ObservedObject var store: DisplayStore
     /// Fixed for the menu bar; nil fills the space given, as inside Control Center.
     var width: CGFloat? = 320
+
+    /// The app whose outputs are listed under it, if any; one at a time.
+    @State private var listingOutputsFor: pid_t?
 
     private static let soundSettingsURL = URL(string: "x-apple.systempreferences:com.apple.Sound-Settings.extension")!
 
@@ -28,7 +30,14 @@ struct SoundView: View {
                 SectionDivider()
                 SectionHeader(title: "Apps")
                 VStack(spacing: 6) {
-                    ForEach(mixer.apps) { AppRow(app: $0, mixer: mixer, outputs: outputs) }
+                    ForEach(mixer.apps) { app in
+                        AppRow(app: app, mixer: mixer, outputs: outputs, isListingOutputs: Binding(
+                            get: { listingOutputsFor == app.id },
+                            set: { isListing in
+                                withAnimation(.easeInOut(duration: 0.2)) { listingOutputsFor = isListing ? app.id : nil }
+                            }
+                        ))
+                    }
                 }
                 .padding(.horizontal, 14)
                 .padding(.bottom, 10)
@@ -93,15 +102,27 @@ private struct VolumeRow: View {
     }
 }
 
-/// The app's icon, which mutes it when clicked, its own slider, and the output it plays on.
+/// The app's icon, which mutes it when clicked, its own slider, and the button for the output it plays
+/// on, which lists the outputs under the row.
 private struct AppRow: View {
     let app: AppVolumeMixer.App
     @ObservedObject var mixer: AppVolumeMixer
     @ObservedObject var outputs: SoundOutputs
+    @Binding var isListingOutputs: Bool
 
     var body: some View {
+        VStack(spacing: 4) {
+            controls
+            if isListingOutputs {
+                AppOutputList(app: app, mixer: mixer, outputs: outputs)
+                    .transition(.opacity)
+            }
+        }
+    }
+
+    private var controls: some View {
         let isMuted = mixer.isMuted(app)
-        HStack(spacing: 10) {
+        return HStack(spacing: 10) {
             Group {
                 if let icon = app.icon { Image(nsImage: icon).resizable() } else { Image(systemName: "app.fill").resizable() }
             }
@@ -111,46 +132,55 @@ private struct AppRow: View {
             .onTapGesture { mixer.setMuted(!isMuted, for: app) }
             .help(isMuted ? "Unmute \(app.name)" : "Mute \(app.name)")
             ControlCenterSlider(value: mixer.level(of: app), label: app.name) { mixer.setLevel($0, for: app) }
-            AppOutputMenu(app: app, mixer: mixer, outputs: outputs)
+            OutputGlyphButton(app: app, mixer: mixer, outputs: outputs) { isListingOutputs.toggle() }
         }
         .help(app.name)
     }
 }
 
-/// Which output an app plays on: the system's, or one chosen for it. Shows the output's icon, filled
-/// white when the app was sent somewhere of its own, as Control Center marks the output in use.
-private struct AppOutputMenu: View {
+/// The output an app plays on, as its icon in a circle: grey while it follows the system's output, white
+/// when it was sent somewhere of its own, as the Output list marks the output in use.
+private struct OutputGlyphButton: View {
+    let app: AppVolumeMixer.App
+    @ObservedObject var mixer: AppVolumeMixer
+    @ObservedObject var outputs: SoundOutputs
+    let action: () -> Void
+
+    var body: some View {
+        let isRouted = mixer.output(of: app) != nil
+        let shown = outputs.outputs.first { $0.id == (mixer.output(of: app) ?? outputs.current) }
+        Button(action: action) {
+            Image(systemName: shown?.symbol ?? "speaker.wave.2.fill")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(isRouted ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                .frame(width: 22, height: 22)
+                .background(isRouted ? AnyShapeStyle(.white) : AnyShapeStyle(.primary.opacity(0.15)), in: .circle)
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .help("\(app.name) plays on \(shown?.name ?? "the system output")")
+    }
+}
+
+/// The outputs an app can play on, under its row, drawn as the Output list is. Choosing the system's
+/// output puts the app back to following it.
+private struct AppOutputList: View {
     let app: AppVolumeMixer.App
     @ObservedObject var mixer: AppVolumeMixer
     @ObservedObject var outputs: SoundOutputs
 
     var body: some View {
-        let chosen = mixer.output(of: app)
-        let shown = outputs.outputs.first { $0.id == (chosen ?? outputs.current) }
-        Menu {
-            Picker("Output", selection: Binding(get: { chosen }, set: { mixer.setOutput($0, for: app) })) {
-                Text("System Output\(outputs.currentOutput.map { " (\($0.name))" } ?? "")")
-                    .tag(AudioDeviceID?.none)
-                Divider()
-                ForEach(outputs.outputs) { output in
-                    Text(output.name).tag(AudioDeviceID?.some(output.id))
+        let playsOn = mixer.output(of: app) ?? outputs.current
+        VStack(spacing: 0) {
+            ForEach(outputs.outputs) { output in
+                OutputRow(output: output, isSelected: output.id == playsOn) {
+                    mixer.setOutput(output.id == outputs.current ? nil : output.id, for: app)
                 }
             }
-            .pickerStyle(.inline)
-            .labelsHidden()
-        } label: {
-            Image(systemName: shown?.symbol ?? "speaker.wave.2.fill")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(chosen == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(.tint))
-                .frame(width: 22, height: 22)
-                .background(chosen == nil ? AnyShapeStyle(.primary.opacity(0.15)) : AnyShapeStyle(.white), in: .circle)
-                .contentShape(.circle)
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help("\(app.name) plays on \(shown?.name ?? "the system output")")
+        // Rows line up with the app's slider; their highlight reaches as far as the Output list's.
+        .padding(.leading, 32 - 8)
+        .padding(.trailing, -8)
     }
 }
 

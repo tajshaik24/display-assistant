@@ -50,6 +50,7 @@ final class ControlCenterDetail {
             return
         }
         let target = CGRect(x: module.midX - width / 2, y: gridTop - height, width: width, height: height)
+        self.target = target
         tile = module
         panel.setFrame(module, display: true)
         panel.alphaValue = 0
@@ -70,9 +71,24 @@ final class ControlCenterDetail {
     private static let outset: CGFloat = 12
     /// Where the view grew from, which it shrinks back into as it closes.
     private var tile: CGRect?
+    /// Where the view sits while open.
+    private var target: CGRect?
+
+    /// The content grew or shrank, as when an app's outputs are listed: the view follows, keeping its top.
+    fileprivate func fit(height: CGFloat) {
+        guard panel.isVisible, panel.alphaValue > 0, let target, height > 0, abs(target.height - height) > 0.5 else { return }
+        let fitted = CGRect(x: target.minX, y: target.maxY - height, width: target.width, height: height)
+        self.target = fitted
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.2
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            panel.animator().setFrame(fitted, display: true)
+        }
+    }
 
     func hide() {
         guard panel.isVisible else { return }
+        target = nil
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []
         NSAnimationContext.runAnimationGroup { context in
@@ -126,6 +142,11 @@ private final class DetailHostingView<Content: View>: NSHostingView<Content> {
 private struct DetailView: View {
     var body: some View {
         SoundView(outputs: .shared, mixer: .shared, store: .shared, width: nil)
+            // Its own height, whatever the window's, so the window can follow it.
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { height in
+                ControlCenterDetail.shared.fit(height: height)
+            }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             // Apple's expanded modules are a bluish grey over a dark desktop, around rgb(38, 39, 58), with a
             // fainter rim than the grid's modules.
