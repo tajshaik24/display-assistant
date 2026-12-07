@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import DisplayKit
 import SwiftUI
 
 /// The Sound module expanded, as Control Center shows an expanded module: the grid fades away and the
@@ -112,9 +113,11 @@ final class ControlCenterDetail {
     /// Closes the view and opens Control Center again, as clicking an expanded module's heading goes back
     /// to the grid. The app's module appears over its tile as Control Center opens.
     func returnToControlCenter() {
+        // Control Center opens on the display whose menu bar item is clicked: the one the view was on.
+        let screen = tile.flatMap { tile in NSScreen.screens.first { $0.frame.intersects(tile) } } ?? NSScreen.main
         hide()
         let log = ControlCenterOverlay.log
-        guard let item = Self.controlCenterItem() else {
+        guard let screen, let item = Self.controlCenterItem(on: screen) else {
             log.error("Back to Control Center: couldn't find its menu bar item")
             return
         }
@@ -124,8 +127,9 @@ final class ControlCenterDetail {
 
     /// Control Center's menu bar item. No app lists it among its menu bar items to Accessibility on this
     /// macOS, so it's found by place: each menu bar item's window, from the window server, and whatever
-    /// Accessibility has at its centre. The place is remembered and checked first next time.
-    private static func controlCenterItem() -> AXUIElement? {
+    /// Accessibility has at its centre. Each display's menu bar has its own; where it was found on each is
+    /// remembered and checked first next time.
+    private static func controlCenterItem(on screen: NSScreen) -> AXUIElement? {
         let log = ControlCenterOverlay.log
         let systemWide = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(systemWide, 0.1)
@@ -148,19 +152,20 @@ final class ControlCenterDetail {
             }
             return nil
         }
-        if let itemCentre, let item = element(at: itemCentre) { return item }
+        let key = screen.displayID ?? 0
+        if let centre = itemCentres[key], let item = element(at: centre) { return item }
 
         // The menu bar is one window here, so its items are looked for along it, from the right, where
-        // macOS keeps Control Center's (top-left coordinates, as Accessibility's).
-        guard let screen = NSScreen.screens.first else { return nil }
+        // macOS keeps Control Center's. Accessibility measures from the top left of the main display.
+        let mainHeight = NSScreen.screens.first?.frame.height ?? screen.frame.height
         let barHeight = screen.frame.maxY - screen.visibleFrame.maxY
-        let y = max(1, barHeight / 2)
+        let y = mainHeight - screen.frame.maxY + max(1, barHeight / 2)
         var seen: [String] = []
         var lastSeen = ""
-        for x in stride(from: screen.frame.width - 5, to: screen.frame.width / 2, by: -10) {
+        for x in stride(from: screen.frame.maxX - 5, to: screen.frame.midX, by: -10) {
             let point = CGPoint(x: x, y: y)
             if let item = element(at: point) {
-                itemCentre = point
+                itemCentres[key] = point
                 log.notice("Control Center's menu bar item is at \(point.debugDescription, privacy: .public)")
                 return item
             }
@@ -174,8 +179,8 @@ final class ControlCenterDetail {
         return nil
     }
 
-    /// Where Control Center's menu bar item was last found.
-    private static var itemCentre: CGPoint?
+    /// Where Control Center's menu bar item was last found, on each display.
+    private static var itemCentres: [CGDirectDisplayID: CGPoint] = [:]
 
     /// Escape, which Control Center takes as closing; it fades its grid out as it goes.
     private func closeControlCenter() {
