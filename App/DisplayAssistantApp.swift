@@ -32,6 +32,11 @@ struct DisplayAssistantApp: App {
                 .accessibilityLabel("Sound")
         }
         .menuBarExtraStyle(.window)
+
+        Settings {
+            SettingsView(keyboard: services.keyboard, updater: .shared)
+        }
+        .windowResizability(.contentSize)
     }
 }
 

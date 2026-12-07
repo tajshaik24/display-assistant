@@ -32,8 +32,6 @@ struct PanelView: View {
                     .padding(.top, 6)
             }
             MenuDivider()
-            SettingsSection()
-            MenuDivider()
             MenuFooter()
         }
         .padding(6)
@@ -117,86 +115,21 @@ private struct MenuDivider: View {
     }
 }
 
-/// App preferences, headed like the sections of the system's menu bar panels.
-private struct SettingsSection: View {
-    @State private var launchesAtLogin = LoginItem.isEnabled
-    @AppStorage(ControlCenterOverlay.enabledKey) private var controlCenterSliders = false
-    @AppStorage(DisplayAssistantApp.soundMenuKey) private var showsSoundMenu = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("Settings")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 10)
-            Toggle(isOn: $launchesAtLogin) {
-                Text("Launch at Login").font(.system(size: 13))
-            }
-            .toggleStyle(SettingSwitchStyle())
-            .onChange(of: launchesAtLogin) { _, enabled in
-                guard enabled != (LoginItem.isEnabled || LoginItem.needsApproval) else { return }
-                do {
-                    try LoginItem.setEnabled(enabled)
-                } catch {
-                    launchesAtLogin = LoginItem.isEnabled
-                }
-                // Registered, but macOS wants the user to allow it first.
-                if enabled, LoginItem.needsApproval { LoginItem.openSettings() }
-            }
-            Toggle(isOn: $showsSoundMenu) {
-                Text("Sound in Menu Bar").font(.system(size: 13))
-            }
-            .toggleStyle(SettingSwitchStyle())
-            .help("A Sound menu with a slider for each app, to use in place of Apple's (hide that one in Control Center settings)")
-            Toggle(isOn: $controlCenterSliders) {
-                Text("Control Center Sliders").font(.system(size: 13))
-            }
-            .toggleStyle(SettingSwitchStyle())
-            .help("Makes Control Center's Sound and Display sliders work for monitors macOS can't adjust")
-            Toggle(isOn: Binding(get: { replacesSound }, set: setReplacesSound)) {
-                Text("Replace Sound in Control Center").font(.system(size: 13))
-            }
-            .toggleStyle(SettingSwitchStyle())
-            .help("Swaps Apple's Sound module for Display Assistant's, with a slider for each app. Control Center restarts for a moment, and Apple's comes back when you quit.")
-        }
-        .onReceive(NotificationCenter.default.publisher(for: ControlCenterLayout.didChange)) { _ in
-            replacesSound = ControlCenterLayout.isSoundReplaced
-        }
-    }
-
-    @State private var replacesSound = ControlCenterLayout.isSoundReplaced
-
-    private func setReplacesSound(_ replace: Bool) {
-        do {
-            try replace ? ControlCenterLayout.replaceSound() : ControlCenterLayout.restoreSound()
-        } catch {
-            NSAlert(error: error).runModal()
-        }
-        replacesSound = ControlCenterLayout.isSoundReplaced
-    }
-}
-
-/// A label with a small switch at the far end, like the Wi-Fi switch at the top of its panel.
-private struct SettingSwitchStyle: ToggleStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack {
-            configuration.label
-            Spacer()
-            Toggle("", isOn: configuration.$isOn)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-        }
-        .padding(.horizontal, 10)
-        .frame(minHeight: 24)
-    }
-}
-
 private struct MenuFooter: View {
     private static let displaySettingsURL = URL(string: "x-apple.systempreferences:com.apple.Displays-Settings.extension")!
 
+    @Environment(\.openSettings) private var openSettings
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            MenuItem(title: "Settings…") {
+                // A menu bar app isn't frontmost, so bring it forward or the window opens behind others.
+                NSApp.activate()
+                openSettings()
+            } trailing: {
+                Text("⌘,").foregroundStyle(.secondary)
+            }
+            .keyboardShortcut(",")
             MenuItem(title: "Displays Settings…") {
                 NSWorkspace.shared.open(Self.displaySettingsURL)
             }

@@ -12,7 +12,7 @@ Display Assistant controls monitors macOS can't adjust itself over DDC/CI, and k
 with your Apple displays:
 
 - **Menu bar panel** — Display and Sound sliders per monitor with the segmented track of the
-  macOS volume indicator, a mute button, an **HDR** toggle, and Launch at Login.
+  macOS volume indicator, a mute button and an **HDR** toggle, plus a **Settings** window.
 - **Sync Brightness** — all displays move together, so the monitor follows your MacBook's
   auto-brightness and brightness keys (see [Brightness sync](#brightness-sync)).
 - **Keyboard keys** — brightness (`F1`/`F2`), mute (`F10`) and volume (`F11`/`F12`) act on the
@@ -34,7 +34,7 @@ With HDR on, macOS takes over a DDC monitor's brightness. The app then sets brig
 (the panel slider and brightness keys keep working) while volume and mute still go over DDC.
 
 In the panel, click the speaker icon at the left of the **Sound** slider to mute, and the **HDR**
-button under the **Display** slider to switch HDR. **Displays Settings…**, **Check for Updates…** and
+button under the **Display** slider to switch HDR. **Settings…** (`⌘,`), **Displays Settings…**, **Check for Updates…** and
 **Quit** sit at the bottom, like the system's own menu bar panels.
 
 ## Keyboard
@@ -62,12 +62,12 @@ keyboard these are the top-row keys (hold `fn` if you have them set to act as F1
 
 ## Control Center
 
-Two settings in the panel bring the monitor into Control Center itself:
+Two settings, under **Control Center** in the app's Settings, bring the monitor into Control Center itself:
 
 | Setting | What it does |
 | --- | --- |
-| **Control Center Sliders** | Control Center greys out its Display and Sound sliders for monitors macOS can't adjust. With this on, they work: the app draws working sliders over them, in Apple's style, and follows Control Center as modules expand and collapse. |
-| **Replace Sound in Control Center** | Swaps Apple's Sound module for Display Assistant's: the same module, with the volume of whatever you're listening on, and an expanded view with a slider for each app. Control Center restarts for a moment; Apple's module comes back when you quit. |
+| **Make the Display and Sound sliders work** | Control Center greys out its Display and Sound sliders for monitors macOS can't adjust. With this on, they work: the app draws working sliders over them, in Apple's style, and follows Control Center as modules expand and collapse. |
+| **Replace Sound with Display Assistant's** | Swaps Apple's Sound module for Display Assistant's: the same module, with the volume of whatever you're listening on, and an expanded view with a slider for each app. Control Center restarts for a moment; Apple's module comes back when you quit. |
 
 Both need Accessibility access, and never take focus from the app you're in.
 
@@ -83,8 +83,8 @@ Control Center → Edit Controls → search "Display":
 
 ## Sound
 
-The Sound view opens from the Sound module in Control Center (with **Replace Sound in Control
-Center** on) or from the app's own Sound menu bar item (**Sound in Menu Bar**). It's Apple's Sound
+The Sound view opens from the Sound module in Control Center (with **Replace Sound with Display
+Assistant's** on) or from the app's own Sound menu bar item (**Show Sound in the menu bar**). It's Apple's Sound
 view, plus an **Apps** section with a slider for each app playing sound:
 
 - Drag an app's slider to turn just that app down; click its icon to mute it.
