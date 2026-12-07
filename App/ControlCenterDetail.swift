@@ -122,40 +122,60 @@ final class ControlCenterDetail {
         log.notice("Back to Control Center: pressed its menu bar item (\(result.rawValue, privacy: .public))")
     }
 
-    /// Control Center's menu bar item. Control Center doesn't list its own menu bar items to Accessibility
-    /// on every macOS, so each app's are looked through, Control Center's first, and the owner remembered.
+    /// Control Center's menu bar item. No app lists it among its menu bar items to Accessibility on this
+    /// macOS, so it's found by place: each menu bar item's window, from the window server, and whatever
+    /// Accessibility has at its centre. The place is remembered and checked first next time.
     private static func controlCenterItem() -> AXUIElement? {
         let log = ControlCenterOverlay.log
-        let apps = NSWorkspace.shared.runningApplications
-        let ordered = apps.filter { $0.processIdentifier == itemOwner }
-            + apps.filter { $0.bundleIdentifier == "com.apple.controlcenter" }
-            + apps.filter { $0.bundleIdentifier == "com.apple.systemuiserver" }
-            + apps.filter { $0.activationPolicy != .regular }
-        var looked = Set<pid_t>()
-        for app in ordered where looked.insert(app.processIdentifier).inserted {
-            let element = AXUIElementCreateApplication(app.processIdentifier)
-            AXUIElementSetMessagingTimeout(element, 0.1)
-            guard let extras: AXUIElement = AX.attribute(element, "AXExtrasMenuBar") else { continue }
-            let items: [AXUIElement] = AX.attribute(extras, kAXChildrenAttribute) ?? []
-            func text(_ item: AXUIElement, _ attribute: String) -> String { AX.attribute(item, attribute) ?? "" }
+        let systemWide = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(systemWide, 0.1)
+        func text(_ element: AXUIElement, _ attribute: String) -> String { AX.attribute(element, attribute) ?? "" }
+        func isControlCenter(_ element: AXUIElement) -> Bool {
             // Its identifier, or failing that its name, which is in the user's language but is a fallback only.
-            let item = items.first { text($0, kAXIdentifierAttribute) == "com.apple.menuextra.controlcenter" }
-                ?? items.first { text($0, kAXDescriptionAttribute) == "Control Center" || text($0, kAXTitleAttribute) == "Control Center" }
-            if let item {
-                if itemOwner != app.processIdentifier {
-                    itemOwner = app.processIdentifier
-                    log.notice("Control Center's menu bar item belongs to \(app.bundleIdentifier ?? "pid \(app.processIdentifier)", privacy: .public)")
-                }
+            text(element, kAXIdentifierAttribute) == "com.apple.menuextra.controlcenter"
+                || text(element, kAXDescriptionAttribute) == "Control Center"
+                || text(element, kAXTitleAttribute) == "Control Center"
+        }
+        func element(at point: CGPoint) -> AXUIElement? {
+            var found: AXUIElement?
+            guard AXUIElementCopyElementAtPosition(systemWide, Float(point.x), Float(point.y), &found) == .success else { return nil }
+            // The hit may be a part of the item; the item is it or one of its parents.
+            var current = found
+            for _ in 0..<3 {
+                guard let element = current else { break }
+                if isControlCenter(element) { return element }
+                current = AX.attribute(element, kAXParentAttribute)
+            }
+            return nil
+        }
+        if let itemCentre, let item = element(at: itemCentre) { return item }
+
+        // The menu bar is one window here, so its items are looked for along it, from the right, where
+        // macOS keeps Control Center's (top-left coordinates, as Accessibility's).
+        guard let screen = NSScreen.screens.first else { return nil }
+        let barHeight = screen.frame.maxY - screen.visibleFrame.maxY
+        let y = max(1, barHeight / 2)
+        var seen: [String] = []
+        var lastSeen = ""
+        for x in stride(from: screen.frame.width - 5, to: screen.frame.width / 2, by: -10) {
+            let point = CGPoint(x: x, y: y)
+            if let item = element(at: point) {
+                itemCentre = point
+                log.notice("Control Center's menu bar item is at \(point.debugDescription, privacy: .public)")
                 return item
             }
-            let seen = items.map { "\(text($0, kAXIdentifierAttribute))/\(text($0, kAXDescriptionAttribute))" }
-            log.notice("Menu bar items of \(app.bundleIdentifier ?? "?", privacy: .public): \(seen.joined(separator: ", "), privacy: .public)")
+            var hit: AXUIElement?
+            AXUIElementCopyElementAtPosition(systemWide, Float(x), Float(y), &hit)
+            let what = hit.map { "\(text($0, kAXRoleAttribute)) \(text($0, kAXIdentifierAttribute))/\(text($0, kAXDescriptionAttribute))" } ?? "nothing"
+            if what != lastSeen { seen.append("\(Int(x)): \(what)") }
+            lastSeen = what
         }
+        log.notice("Menu bar by place: \(seen.joined(separator: "; "), privacy: .public)")
         return nil
     }
 
-    /// The process that last had Control Center's menu bar item.
-    private static var itemOwner: pid_t = 0
+    /// Where Control Center's menu bar item was last found.
+    private static var itemCentre: CGPoint?
 
     /// Escape, which Control Center takes as closing; it fades its grid out as it goes.
     private func closeControlCenter() {

@@ -225,7 +225,8 @@ final class ControlCenterOverlay {
     private func controlCenterReopening() {
         guard fadingUntil != nil else { return }
         Self.log.notice("Control Center reopening while it closed")
-        fadingUntil = nil
+        // It takes a moment to show again; until then the app's parts stay out, then fade in with it.
+        fadingUntil = .now + Self.reopenHold
         fadeGeneration += 1
         shownSinceOpening = []
         for overlay in overlays.values { overlay.cancelFade() }
@@ -233,6 +234,8 @@ final class ControlCenterOverlay {
 
     private var fadeGeneration = 0
     private static let closeHold: TimeInterval = 0.06
+    /// How long Control Center takes to show again when its menu bar item is clicked as it closes.
+    fileprivate static let reopenHold: Duration = .milliseconds(150)
 
     private var fadingUntil: ContinuousClock.Instant?
 
@@ -672,9 +675,13 @@ private final class SliderOverlay {
         }
         if let since = fadingSince {
             // Control Center is closing; if it's still here after its fade, it didn't close after all.
-            guard ContinuousClock.now - since > .milliseconds(500) else { return }
+            guard ContinuousClock.now - since > Self.closeWait else { return }
             fadingSince = nil
-            panel.alphaValue = 1
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = Self.fadeIn
+                panel.animator().alphaValue = 1
+            }
+            return
         }
         if isFadingAway {
             // Back before it finished going: fade in again from wherever it got to.
@@ -713,12 +720,12 @@ private final class SliderOverlay {
     /// Control Center opened again as it closed: back in, rather than waiting out the close.
     func cancelFade() {
         guard fadingSince != nil else { return }
-        fadingSince = nil
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = Self.fadeIn
-            panel.animator().alphaValue = 1
-        }
+        // Stays out until Control Center shows again, then fades in (see `show`).
+        fadingSince = .now - Self.closeWait + ControlCenterOverlay.reopenHold
     }
+
+    /// How long after starting to fade out with Control Center it counts as not having closed after all.
+    private static let closeWait: Duration = .milliseconds(500)
 
     /// Fades out with Control Center's grid, as another module expands or this one moves: the grid stays
     /// a moment, then goes over about a fifth of a second (measured from screen recordings).
