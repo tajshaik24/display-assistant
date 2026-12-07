@@ -113,23 +113,36 @@ final class ControlCenterDetail {
     /// to the grid. The app's module appears over its tile as Control Center opens.
     func returnToControlCenter() {
         hide()
-        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.controlcenter").first else { return }
-        let element = AXUIElementCreateApplication(app.processIdentifier)
-        var extras: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, "AXExtrasMenuBar" as CFString, &extras) == .success,
-              let extras, CFGetTypeID(extras) == AXUIElementGetTypeID() else { return }
-        var children: CFTypeRef?
-        AXUIElementCopyAttributeValue(extras as! AXUIElement, kAXChildrenAttribute as CFString, &children)
-        let item = (children as? [AXUIElement] ?? []).first { item in
-            var identifier: CFTypeRef?
-            AXUIElementCopyAttributeValue(item, kAXIdentifierAttribute as CFString, &identifier)
-            return identifier as? String == "com.apple.menuextra.controlcenter"
-        }
-        guard let item else {
-            ControlCenterOverlay.log.error("Couldn't find Control Center's menu bar item")
+        let log = ControlCenterOverlay.log
+        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.controlcenter").first else {
+            log.error("Back to Control Center: it isn't running")
             return
         }
-        AXUIElementPerformAction(item, kAXPressAction as CFString)
+        let element = AXUIElementCreateApplication(app.processIdentifier)
+        var extras: CFTypeRef?
+        let extrasResult = AXUIElementCopyAttributeValue(element, "AXExtrasMenuBar" as CFString, &extras)
+        guard extrasResult == .success, let extras, CFGetTypeID(extras) == AXUIElementGetTypeID() else {
+            log.error("Back to Control Center: no menu bar items (\(extrasResult.rawValue, privacy: .public))")
+            return
+        }
+        var children: CFTypeRef?
+        AXUIElementCopyAttributeValue(extras as! AXUIElement, kAXChildrenAttribute as CFString, &children)
+        let items = children as? [AXUIElement] ?? []
+        func text(_ item: AXUIElement, _ attribute: String) -> String {
+            var value: CFTypeRef?
+            AXUIElementCopyAttributeValue(item, attribute as CFString, &value)
+            return value as? String ?? ""
+        }
+        // Its identifier, or failing that its name, which is in the user's language but is a fallback only.
+        let item = items.first { text($0, kAXIdentifierAttribute) == "com.apple.menuextra.controlcenter" }
+            ?? items.first { text($0, kAXDescriptionAttribute) == "Control Center" || text($0, kAXTitleAttribute) == "Control Center" }
+        guard let item else {
+            let seen = items.map { "\(text($0, kAXIdentifierAttribute))/\(text($0, kAXDescriptionAttribute))" }
+            log.error("Back to Control Center: no item among \(seen.joined(separator: ", "), privacy: .public)")
+            return
+        }
+        let result = AXUIElementPerformAction(item, kAXPressAction as CFString)
+        log.notice("Back to Control Center: pressed its menu bar item (\(result.rawValue, privacy: .public))")
     }
 
     /// Escape, which Control Center takes as closing; it fades its grid out as it goes.
