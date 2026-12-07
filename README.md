@@ -17,8 +17,11 @@ with your Apple displays:
   auto-brightness and brightness keys (see [Brightness sync](#brightness-sync)).
 - **Keyboard keys** — brightness (`F1`/`F2`), mute (`F10`) and volume (`F11`/`F12`) act on the
   display under the pointer, with `⌥⇧` for fine steps (see [Keyboard](#keyboard)).
-- **Control Center** — open the sliders, one-tap brightness and volume levels, and a mute toggle
-  (see [Control Center](#control-center)).
+- **Control Center** — Control Center's own Display and Sound sliders work for the monitor, and
+  Apple's Sound module can be swapped for one with a slider for each app; plus one-tap levels and a
+  mute toggle (see [Control Center](#control-center)).
+- **Per-app volume and output** — turn any app up or down on its own, or send it to a different
+  output, from the Sound view (see [Sound](#sound)).
 - **Shortcuts, Siri & Spotlight** — set or get brightness and volume, mute, and switch HDR
   (for example from an automation when a movie app opens).
 - **`displayctl`** — a command-line tool for scripts (brightness, volume, mute, HDR).
@@ -59,8 +62,17 @@ keyboard these are the top-row keys (hold `fn` if you have them set to act as F1
 
 ## Control Center
 
-macOS only lets apps add buttons and toggles to Control Center — sliders are reserved for Apple's own
-modules. Add these from Control Center → Edit Controls → search "Display":
+Two settings in the panel bring the monitor into Control Center itself:
+
+| Setting | What it does |
+| --- | --- |
+| **Control Center Sliders** | Control Center greys out its Display and Sound sliders for monitors macOS can't adjust. With this on, they work: the app draws working sliders over them, in Apple's style, and follows Control Center as modules expand and collapse. |
+| **Replace Sound in Control Center** | Swaps Apple's Sound module for Display Assistant's: the same module, with the volume of whatever you're listening on, and an expanded view with a slider for each app. Control Center restarts for a moment; Apple's module comes back when you quit. |
+
+Both need Accessibility access, and never take focus from the app you're in.
+
+macOS only lets apps add buttons and toggles to Control Center as controls of their own. Add these from
+Control Center → Edit Controls → search "Display":
 
 | Control | What it does |
 | --- | --- |
@@ -68,6 +80,23 @@ modules. Add these from Control Center → Edit Controls → search "Display":
 | **Display Brightness Level** | Sets a brightness you choose when adding it (for example 30% for evenings, 80% for daytime). Add as many as you like. |
 | **Display Volume Level** | The same for the display's speaker volume. |
 | **Mute Display** | Toggle that mutes or unmutes the display's speakers. |
+
+## Sound
+
+The Sound view opens from the Sound module in Control Center (with **Replace Sound in Control
+Center** on) or from the app's own Sound menu bar item (**Sound in Menu Bar**). It's Apple's Sound
+view, plus an **Apps** section with a slider for each app playing sound:
+
+- Drag an app's slider to turn just that app down; click its icon to mute it.
+- Click the round button at the end of an app's row to choose its output: the system's, or any other
+  device. The app keeps playing there when you change the system's output, and goes back to it when
+  the device reconnects.
+- **AirPlay** opens Apple's AirPlay picker, for Apple TVs and AirPlay speakers.
+
+Turning an app down or sending it elsewhere needs the System Audio Recording permission, asked for the
+first time. Nothing is recorded: the app's sound is played back at the level and on the output you
+chose, which adds a few milliseconds of delay. An app left at full volume on the system's output is
+never touched.
 
 ## Brightness sync
 
