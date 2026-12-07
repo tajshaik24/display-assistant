@@ -50,7 +50,8 @@ final class ControlCenterDetail {
             ControlCenterOverlay.log.error("Couldn't size the expanded Sound view: \(height, privacy: .public)")
             return
         }
-        let target = CGRect(x: module.midX - width / 2, y: gridTop - height, width: width, height: height)
+        // Apple's sits a point and a half left of the module's centre (measured from screen recordings).
+        let target = CGRect(x: module.midX - width / 2 - 1.5, y: gridTop - height, width: width, height: height)
         self.target = target
         tile = module
         panel.setFrame(module, display: true)

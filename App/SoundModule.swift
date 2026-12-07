@@ -65,6 +65,28 @@ final class ModuleOverlay {
         }
     }
 
+    /// How long Control Center's grid takes to fade as a module expands.
+    static let gridFade: TimeInterval = 0.2
+
+    /// Fades out with Control Center's grid as another module expands. The grid holds for a frame after
+    /// the click, then fades evenly, slower at the start than when Control Center closes.
+    func fadeWithGrid() {
+        guard isShown else { return }
+        isShown = false
+        hover.isHovering = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.gridHold) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, !self.isShown else { return }
+                self.animateAlpha(to: 0, over: Self.gridFade, curve: .init(name: .easeInEaseOut)) { [weak self] in
+                    guard let self, !self.isShown else { return }
+                    self.panel.orderOut(nil)
+                }
+            }
+        }
+    }
+
+    private static let gridHold: TimeInterval = 0.05
+
     /// Takes the module away at once, as when Control Center enters Edit mode.
     func hide() {
         isShown = false

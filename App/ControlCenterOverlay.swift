@@ -20,7 +20,9 @@ final class ControlCenterOverlay {
     /// While open, the tree is searched again this often, to catch a module expanding or the output changing.
     private static let rescanEvery = 15
     /// About as long as Control Center takes to expand or collapse a module.
-    private static let settleDelay: Duration = .milliseconds(450)
+    /// Accessibility only shows a moved slider once Control Center's animation is nearly over, so the
+    /// wait after it is short (450 ms left the slider missing for most of a second).
+    private static let settleDelay: Duration = .milliseconds(120)
 
     /// Identifier prefixes: the expanded Display view numbers its sliders, one per display
     /// (`controlcenter-display-brightness-slider-3`).
@@ -172,7 +174,9 @@ final class ControlCenterOverlay {
         case .click(let point):
             // Accessibility frames and the event's location both have their origin at the top left.
             Self.log.notice("Click at \(point.debugDescription, privacy: .public) while Control Center is open")
-            guard let frame = self.controlCenterFrame, !frame.contains(point) else { return }
+            // Control Center's window reaches up under the menu bar, so a click there (its own item
+            // included) counts as outside it.
+            guard let frame = self.controlCenterFrame, !frame.contains(point) || Self.isInMenuBar(point) else { return }
             self.controlCenterClosing()
         case .key(let keyCode):
             if keyCode == 53 { self.controlCenterClosing() }
@@ -236,18 +240,31 @@ final class ControlCenterOverlay {
             if let tile = tracked[key], let tileFrame = AX.frame(of: tile.slider) {
                 isAwayFromGrid = false
                 show(module, key: key, at: Self.cocoaRect(tileFrame), now: now)
+                note(key, "over its tile")
             } else if isBetween {
                 // Coming back from an expanded module, the grid fades in; going into one, it fades out.
                 if isAwayFromGrid, let home = homes[key] {
                     module.show(over: home, fade: Self.gridReturnFade)
+                    note(key, "back with the grid (tree empty)")
                 } else {
-                    module.fadeOut()
+                    module.fadeWithGrid()
+                    note(key, "going with the grid (tree empty, home \(homes[key] == nil ? "unknown" : "known"))")
                 }
             } else {
                 isAwayFromGrid = true
-                module.fadeOut()
+                module.fadeWithGrid()
+                note(key, "away: another module is expanded")
             }
         }
+    }
+
+    /// What each module last did and why, logged when it changes.
+    private var notes: [String: String] = [:]
+
+    private func note(_ key: String, _ what: String) {
+        guard notes[key] != what else { return }
+        notes[key] = what
+        Self.log.notice("\(key, privacy: .public): \(what, privacy: .public)")
     }
 
     private func show(_ module: ModuleOverlay, key: String, at frame: CGRect, now: ContinuousClock.Instant) {
@@ -294,7 +311,7 @@ final class ControlCenterOverlay {
         fadeOutWithControlCenter()
     }
 
-    private static let expandedTopInset: CGFloat = 4
+    private static let expandedTopInset: CGFloat = 5.5
 
     private func stopTracking() {
         controlCenterFrame = nil
@@ -487,8 +504,8 @@ final class ControlCenterOverlay {
         guard let isEnabled: Bool = AX.attribute(tracked.slider, kAXEnabledAttribute),
               let slider = AX.frame(of: tracked.slider)
         else {
-            // The slider was replaced, as happens when its module expands or collapses.
-            overlay.hide()
+            // The slider was replaced, as happens when its module expands or collapses: it fades with the grid.
+            overlay.fadeAway()
             needsRescan = true
             lastLayout[key] = nil
             return
@@ -516,7 +533,7 @@ final class ControlCenterOverlay {
         lastLayout[key] = layout
         placed.insert(control)
         if let until = settleUntil[key], now < until {
-            overlay.hide()
+            overlay.fadeAway()
             return
         }
         overlay.show(display, layout: layout, toCocoa: Self.cocoaRect)
@@ -532,6 +549,13 @@ final class ControlCenterOverlay {
         if result != .success {
             Self.log.notice("Moving Control Center's slider failed: \(result.rawValue, privacy: .public)")
         }
+    }
+
+    /// Whether a point (top-left coordinates) is in a screen's menu bar.
+    private static func isInMenuBar(_ point: CGPoint) -> Bool {
+        let cocoa = cocoaRect(CGRect(origin: point, size: .zero)).origin
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(cocoa) }) else { return false }
+        return cocoa.y > screen.visibleFrame.maxY
     }
 
     /// Accessibility frames are measured from the top of the main screen, AppKit's from its bottom.
@@ -624,6 +648,15 @@ private final class SliderOverlay {
             fadingSince = nil
             panel.alphaValue = 1
         }
+        if isFadingAway {
+            // Back before it finished going: fade in again from wherever it got to.
+            isFadingAway = false
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = Self.fadeIn
+                panel.animator().alphaValue = 1
+            }
+            return
+        }
         guard !panel.isVisible else { return }
         // Fades in, as Control Center's own content does when a module finishes expanding.
         panel.alphaValue = 0
@@ -647,8 +680,30 @@ private final class SliderOverlay {
         }
     }
 
+    private var isFadingAway = false
+
+    /// Fades out with Control Center's grid, as another module expands or this one moves: the grid stays
+    /// a moment, then goes over about a fifth of a second (measured from screen recordings).
+    func fadeAway() {
+        guard panel.isVisible, !isFadingAway, fadingSince == nil else { return }
+        isFadingAway = true
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = ModuleOverlay.gridFade
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            panel.animator().alphaValue = 0
+        } completionHandler: {
+            MainActor.assumeIsolated {
+                guard self.isFadingAway else { return }
+                self.isFadingAway = false
+                self.panel.orderOut(nil)
+                self.shownFrame = nil
+            }
+        }
+    }
+
     func hide() {
         fadingSince = nil
+        isFadingAway = false
         guard panel.isVisible else { return }
         panel.orderOut(nil)
         shownFrame = nil
