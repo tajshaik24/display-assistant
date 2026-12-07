@@ -114,36 +114,48 @@ final class ControlCenterDetail {
     func returnToControlCenter() {
         hide()
         let log = ControlCenterOverlay.log
-        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.controlcenter").first else {
-            log.error("Back to Control Center: it isn't running")
-            return
-        }
-        let element = AXUIElementCreateApplication(app.processIdentifier)
-        var extras: CFTypeRef?
-        let extrasResult = AXUIElementCopyAttributeValue(element, "AXExtrasMenuBar" as CFString, &extras)
-        guard extrasResult == .success, let extras, CFGetTypeID(extras) == AXUIElementGetTypeID() else {
-            log.error("Back to Control Center: no menu bar items (\(extrasResult.rawValue, privacy: .public))")
-            return
-        }
-        var children: CFTypeRef?
-        AXUIElementCopyAttributeValue(extras as! AXUIElement, kAXChildrenAttribute as CFString, &children)
-        let items = children as? [AXUIElement] ?? []
-        func text(_ item: AXUIElement, _ attribute: String) -> String {
-            var value: CFTypeRef?
-            AXUIElementCopyAttributeValue(item, attribute as CFString, &value)
-            return value as? String ?? ""
-        }
-        // Its identifier, or failing that its name, which is in the user's language but is a fallback only.
-        let item = items.first { text($0, kAXIdentifierAttribute) == "com.apple.menuextra.controlcenter" }
-            ?? items.first { text($0, kAXDescriptionAttribute) == "Control Center" || text($0, kAXTitleAttribute) == "Control Center" }
-        guard let item else {
-            let seen = items.map { "\(text($0, kAXIdentifierAttribute))/\(text($0, kAXDescriptionAttribute))" }
-            log.error("Back to Control Center: no item among \(seen.joined(separator: ", "), privacy: .public)")
+        guard let item = Self.controlCenterItem() else {
+            log.error("Back to Control Center: couldn't find its menu bar item")
             return
         }
         let result = AXUIElementPerformAction(item, kAXPressAction as CFString)
         log.notice("Back to Control Center: pressed its menu bar item (\(result.rawValue, privacy: .public))")
     }
+
+    /// Control Center's menu bar item. Control Center doesn't list its own menu bar items to Accessibility
+    /// on every macOS, so each app's are looked through, Control Center's first, and the owner remembered.
+    private static func controlCenterItem() -> AXUIElement? {
+        let log = ControlCenterOverlay.log
+        let apps = NSWorkspace.shared.runningApplications
+        let ordered = apps.filter { $0.processIdentifier == itemOwner }
+            + apps.filter { $0.bundleIdentifier == "com.apple.controlcenter" }
+            + apps.filter { $0.bundleIdentifier == "com.apple.systemuiserver" }
+            + apps.filter { $0.activationPolicy != .regular }
+        var looked = Set<pid_t>()
+        for app in ordered where looked.insert(app.processIdentifier).inserted {
+            let element = AXUIElementCreateApplication(app.processIdentifier)
+            AXUIElementSetMessagingTimeout(element, 0.1)
+            guard let extras: AXUIElement = AX.attribute(element, "AXExtrasMenuBar") else { continue }
+            let items: [AXUIElement] = AX.attribute(extras, kAXChildrenAttribute) ?? []
+            func text(_ item: AXUIElement, _ attribute: String) -> String { AX.attribute(item, attribute) ?? "" }
+            // Its identifier, or failing that its name, which is in the user's language but is a fallback only.
+            let item = items.first { text($0, kAXIdentifierAttribute) == "com.apple.menuextra.controlcenter" }
+                ?? items.first { text($0, kAXDescriptionAttribute) == "Control Center" || text($0, kAXTitleAttribute) == "Control Center" }
+            if let item {
+                if itemOwner != app.processIdentifier {
+                    itemOwner = app.processIdentifier
+                    log.notice("Control Center's menu bar item belongs to \(app.bundleIdentifier ?? "pid \(app.processIdentifier)", privacy: .public)")
+                }
+                return item
+            }
+            let seen = items.map { "\(text($0, kAXIdentifierAttribute))/\(text($0, kAXDescriptionAttribute))" }
+            log.notice("Menu bar items of \(app.bundleIdentifier ?? "?", privacy: .public): \(seen.joined(separator: ", "), privacy: .public)")
+        }
+        return nil
+    }
+
+    /// The process that last had Control Center's menu bar item.
+    private static var itemOwner: pid_t = 0
 
     /// Escape, which Control Center takes as closing; it fades its grid out as it goes.
     private func closeControlCenter() {

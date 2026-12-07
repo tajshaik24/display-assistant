@@ -553,7 +553,8 @@ final class ControlCenterOverlay {
 
     /// Whether a point (top-left coordinates) is in a screen's menu bar.
     private static func isInMenuBar(_ point: CGPoint) -> Bool {
-        let cocoa = cocoaRect(CGRect(origin: point, size: .zero)).origin
+        // A pixel's own square, so a click on the very top row (y = 0) still falls inside a screen.
+        let cocoa = cocoaRect(CGRect(origin: point, size: CGSize(width: 1, height: 1))).origin
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(cocoa) }) else { return false }
         return cocoa.y > screen.visibleFrame.maxY
     }
