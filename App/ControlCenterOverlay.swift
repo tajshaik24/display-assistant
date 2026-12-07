@@ -143,11 +143,17 @@ final class ControlCenterOverlay {
 
     private func tick() {
         observeControlCenter()
-        let windows = isEnabled || ControlCenterLayout.isSoundReplaced ? controlCenterWindows() : []
-        guard !windows.isEmpty else {
-            if isTracking { stopTracking() }
+        guard let windows = isEnabled || ControlCenterLayout.isSoundReplaced ? controlCenterWindows() : [] else {
+            // Control Center didn't answer in time (it's busy animating): nothing has changed that we know of.
             return
         }
+        guard !windows.isEmpty else {
+            // Closed, once it's said so twice: a single empty answer can come mid-animation.
+            emptyAnswers += 1
+            if isTracking, emptyAnswers >= 2 { stopTracking() }
+            return
+        }
+        emptyAnswers = 0
         if !isTracking {
             isTracking = true
             ticks = 0
@@ -344,6 +350,8 @@ final class ControlCenterOverlay {
     private static let expandedTopInset: CGFloat = 5.5
 
     private func stopTracking() {
+        Self.log.notice("Control Center closed: no windows")
+        notes = [:]
         controlCenterFrame = nil
         isTracking = false
         tracked = [:]
@@ -363,15 +371,26 @@ final class ControlCenterOverlay {
         schedule(every: Self.idleInterval)
     }
 
-    private func controlCenterWindows() -> [AXUIElement] {
+    /// Control Center's windows, or nil if it didn't answer (as opposed to answering that it has none).
+    private func controlCenterWindows() -> [AXUIElement]? {
         guard AXIsProcessTrusted(),
               let app = NSRunningApplication.runningApplications(withBundleIdentifier: Self.bundleID).first
         else { return [] }
         let element = AXUIElementCreateApplication(app.processIdentifier)
         // Never let a busy Control Center hold up the main thread, where the key tap also runs.
         AXUIElementSetMessagingTimeout(element, 0.1)
-        return AX.attribute(element, kAXWindowsAttribute) ?? []
+        var value: CFTypeRef?
+        switch AXUIElementCopyAttributeValue(element, kAXWindowsAttribute as CFString, &value) {
+        case .success: return value as? [AXUIElement] ?? []
+        case .noValue, .attributeUnsupported: return []
+        default:
+            Self.log.notice("Control Center didn't answer for its windows")
+            return nil
+        }
     }
+
+    /// Empty answers in a row about Control Center's windows.
+    private var emptyAnswers = 0
 
     // MARK: - Finding the sliders
 
