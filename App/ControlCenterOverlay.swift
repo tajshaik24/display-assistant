@@ -176,6 +176,11 @@ final class ControlCenterOverlay {
             Self.log.notice("Click at \(point.debugDescription, privacy: .public) while Control Center is open")
             // Control Center's window reaches up under the menu bar, so a click there (its own item
             // included) counts as outside it.
+            if self.fadingUntil != nil, Self.isInMenuBar(point) {
+                // Its menu bar item clicked again as it goes opens it again.
+                self.controlCenterReopening()
+                return
+            }
             guard let frame = self.controlCenterFrame, !frame.contains(point) || Self.isInMenuBar(point) else { return }
             self.controlCenterClosing()
         case .key(let keyCode):
@@ -203,9 +208,31 @@ final class ControlCenterOverlay {
     /// its window stays in the tree until its fade is done. If it's still open after that, they return.
     private func fadeOutWithControlCenter() {
         fadingUntil = .now + .milliseconds(600)
-        for module in modules.values { module.fadeOut() }
-        for overlay in overlays.values { overlay.fadeOut() }
+        fadeGeneration += 1
+        let generation = fadeGeneration
+        // Control Center's content holds for a frame after the click before it fades (measured from
+        // screen recordings); going at once showed its own tiles behind ours.
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.closeHold) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.fadeGeneration == generation, self.fadingUntil != nil else { return }
+                for module in self.modules.values { module.fadeOut() }
+                for overlay in self.overlays.values { overlay.fadeOut() }
+            }
+        }
     }
+
+    /// Control Center reopened (its menu bar item clicked again) while it was going: its parts come back.
+    private func controlCenterReopening() {
+        guard fadingUntil != nil else { return }
+        Self.log.notice("Control Center reopening while it closed")
+        fadingUntil = nil
+        fadeGeneration += 1
+        shownSinceOpening = []
+        for overlay in overlays.values { overlay.cancelFade() }
+    }
+
+    private var fadeGeneration = 0
+    private static let closeHold: TimeInterval = 0.06
 
     private var fadingUntil: ContinuousClock.Instant?
 
@@ -682,6 +709,16 @@ private final class SliderOverlay {
     }
 
     private var isFadingAway = false
+
+    /// Control Center opened again as it closed: back in, rather than waiting out the close.
+    func cancelFade() {
+        guard fadingSince != nil else { return }
+        fadingSince = nil
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Self.fadeIn
+            panel.animator().alphaValue = 1
+        }
+    }
 
     /// Fades out with Control Center's grid, as another module expands or this one moves: the grid stays
     /// a moment, then goes over about a fifth of a second (measured from screen recordings).
