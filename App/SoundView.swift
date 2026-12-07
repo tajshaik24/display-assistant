@@ -52,6 +52,8 @@ struct SoundView: View {
                 ForEach(outputs.outputs) { output in
                     OutputRow(output: output, isSelected: output.id == outputs.current) { outputs.select(output) }
                 }
+                // AirPlay devices aren't listed until chosen; Apple's picker lists them and switches between them.
+                AirPlayRow()
             }
             .padding(.horizontal, 6)
             .padding(.bottom, 4.5)

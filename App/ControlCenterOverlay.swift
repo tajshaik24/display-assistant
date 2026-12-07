@@ -179,7 +179,7 @@ final class ControlCenterOverlay {
         switch input {
         case .click(let point):
             // Accessibility frames and the event's location both have their origin at the top left.
-            Self.log.notice("Click at \(point.debugDescription, privacy: .public) while Control Center is open")
+            Self.log.debug("Click at \(point.debugDescription, privacy: .public) while Control Center is open")
             // Control Center's window reaches up under the menu bar, so a click there (its own item
             // included) counts as outside it.
             if self.fadingUntil != nil, Self.isInMenuBar(point) {
@@ -205,7 +205,7 @@ final class ControlCenterOverlay {
     private func controlCenterClosing() {
         // Only from the grid: from an expanded module, Escape or a click outside returns to the grid.
         let fromGrid = tracked["sound-tile"] != nil || !overlays.isEmpty && tracked.keys.contains(where: { overlays[$0] != nil })
-        Self.log.notice("Control Center closing (from the grid: \(fromGrid, privacy: .public))")
+        Self.log.debug("Control Center closing (from the grid: \(fromGrid, privacy: .public))")
         guard fromGrid else { return }
         fadeOutWithControlCenter()
     }
@@ -230,7 +230,7 @@ final class ControlCenterOverlay {
     /// Control Center reopened (its menu bar item clicked again) while it was going: its parts come back.
     private func controlCenterReopening() {
         guard fadingUntil != nil else { return }
-        Self.log.notice("Control Center reopening while it closed")
+        Self.log.debug("Control Center reopening while it closed")
         // It takes a moment to show again; until then the app's parts stay out, then fade in with it.
         fadingUntil = .now + Self.reopenHold
         fadeGeneration += 1
@@ -300,7 +300,7 @@ final class ControlCenterOverlay {
     private func note(_ key: String, _ what: String) {
         guard notes[key] != what else { return }
         notes[key] = what
-        Self.log.notice("\(key, privacy: .public): \(what, privacy: .public)")
+        Self.log.debug("\(key, privacy: .public): \(what, privacy: .public)")
     }
 
     private func show(_ module: ModuleOverlay, key: String, at frame: CGRect, now: ContinuousClock.Instant) {
@@ -350,7 +350,7 @@ final class ControlCenterOverlay {
     private static let expandedTopInset: CGFloat = 5.5
 
     private func stopTracking() {
-        Self.log.notice("Control Center closed: no windows")
+        Self.log.debug("Control Center closed: no windows")
         notes = [:]
         controlCenterFrame = nil
         isTracking = false
@@ -384,7 +384,7 @@ final class ControlCenterOverlay {
         case .success: return value as? [AXUIElement] ?? []
         case .noValue, .attributeUnsupported: return []
         default:
-            Self.log.notice("Control Center didn't answer for its windows")
+            Self.log.debug("Control Center didn't answer for its windows")
             return nil
         }
     }
@@ -464,7 +464,7 @@ final class ControlCenterOverlay {
         let summary = isEditing ? "editing" : sliders.joined(separator: ", ")
         guard summary != lastSummary else { return }
         lastSummary = summary
-        Self.log.notice("Control Center: \(summary, privacy: .public)")
+        Self.log.debug("Control Center: \(summary, privacy: .public)")
     }
 
     /// Writes out a tile's Accessibility tree the first time it's seen, to match the overlay to how it's drawn.
@@ -483,7 +483,7 @@ final class ControlCenterOverlay {
             }
         }
         visit(root, level: 0)
-        Self.log.notice("\(title, privacy: .public):\n\(lines.joined(separator: "\n"), privacy: .public)")
+        Self.log.debug("\(title, privacy: .public):\n\(lines.joined(separator: "\n"), privacy: .public)")
     }
 
     /// Writes out Control Center's tree once in Edit mode, to see which of its elements mark that mode.

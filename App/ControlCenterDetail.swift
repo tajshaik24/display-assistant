@@ -122,7 +122,7 @@ final class ControlCenterDetail {
             return
         }
         let result = AXUIElementPerformAction(item, kAXPressAction as CFString)
-        log.notice("Back to Control Center: pressed its menu bar item (\(result.rawValue, privacy: .public))")
+        log.debug("Back to Control Center: pressed its menu bar item (\(result.rawValue, privacy: .public))")
     }
 
     /// Control Center's menu bar item. No app lists it among its menu bar items to Accessibility on this
@@ -175,7 +175,7 @@ final class ControlCenterDetail {
             if what != lastSeen { seen.append("\(Int(x)): \(what)") }
             lastSeen = what
         }
-        log.notice("Menu bar by place: \(seen.joined(separator: "; "), privacy: .public)")
+        log.error("Menu bar by place: \(seen.joined(separator: "; "), privacy: .public)")
         return nil
     }
 
