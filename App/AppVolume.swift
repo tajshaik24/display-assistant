@@ -131,6 +131,12 @@ final class AppVolumeMixer: ObservableObject {
             }
             if tap.processes != app.processes { apply(to: app, rebuild: true) }
         }
+        // An app that starts playing again, or after a relaunch, goes to the output chosen for it.
+        let system = CoreAudioProperty.defaultOutputUID
+        for app in updated where taps[app.id] == nil
+            && output(of: app).flatMap(CoreAudioProperty.uid(of:)).map({ $0 != system }) == true {
+            apply(to: app)
+        }
     }
 
     /// The app a process plays for: a browser's or WebKit's helper processes count as their app.
@@ -145,6 +151,7 @@ final class AppVolumeMixer: ObservableObject {
         let level = Float(self.level(of: app))
         let system = CoreAudioProperty.defaultOutputUID
         let output = self.output(of: app).flatMap(CoreAudioProperty.uid(of:)) ?? system
+        Self.log.debug("\(app.name, privacy: .public): level \(level), output \(output ?? "none", privacy: .public), system \(system ?? "none", privacy: .public), processes \(app.processes, privacy: .public)")
         if level >= 0.999, output == system {
             taps[app.id]?.stop()
             taps[app.id] = nil
@@ -160,6 +167,12 @@ final class AppVolumeMixer: ObservableObject {
             let tap = try AppTap(processes: app.processes, name: app.name, outputUID: output)
             tap.gain = level
             taps[app.id] = tap
+            Self.log.debug("\(app.name, privacy: .public): playing on \(output ?? "none", privacy: .public)")
+            // Whether the tap hears the app at all: silence here means the sound isn't being captured.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak tap] in
+                guard let tap else { return }
+                Self.log.debug("\(app.name, privacy: .public): tap peak after 2 s \(tap.peak)")
+            }
         } catch {
             Self.log.error("Couldn't turn down \(app.name, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
@@ -184,6 +197,9 @@ private final class AppTap {
     }
 
     private let gainStorage = UnsafeMutablePointer<Float>.allocate(capacity: 1)
+    /// The loudest sample the tap has delivered, for diagnostics.
+    private let peakStorage = UnsafeMutablePointer<Float>.allocate(capacity: 1)
+    var peak: Float { peakStorage.pointee }
     private var tapID = AudioObjectID(kAudioObjectUnknown)
     private var aggregateID = AudioObjectID(kAudioObjectUnknown)
     private var ioProc: AudioDeviceIOProcID?
@@ -199,6 +215,7 @@ private final class AppTap {
         self.outputUID = outputUID ?? ""
 
         gainStorage.initialize(to: 1)
+        peakStorage.initialize(to: 0)
 
         let description = CATapDescription(stereoMixdownOfProcesses: processes)
         description.name = "Display Assistant: \(name)"
@@ -225,9 +242,14 @@ private final class AppTap {
         do {
             try check("Creating the playback device", AudioHardwareCreateAggregateDevice(aggregate as CFDictionary, &aggregateID))
             let gain = gainStorage
+            let peak = peakStorage
             try check("Adding the playback", AudioDeviceCreateIOProcIDWithBlock(&ioProc, aggregateID, nil) { _, input, _, output, _ in
-                AppTap.copy(UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input)),
-                            to: UnsafeMutableAudioBufferListPointer(output), gain: gain.pointee)
+                let input = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
+                AppTap.copy(input, to: UnsafeMutableAudioBufferListPointer(output), gain: gain.pointee)
+                if peak.pointee == 0, let first = input.first, let data = first.mData?.assumingMemoryBound(to: Float.self) {
+                    let count = Int(first.mDataByteSize) / MemoryLayout<Float>.size
+                    for index in 0..<count where abs(data[index]) > peak.pointee { peak.pointee = abs(data[index]) }
+                }
             })
             try check("Starting playback", AudioDeviceStart(aggregateID, ioProc))
         } catch {
@@ -294,6 +316,7 @@ private final class AppTap {
     deinit {
         stop()
         gainStorage.deallocate()
+        peakStorage.deallocate()
     }
 
     private func check(_ step: String, _ status: OSStatus) throws {

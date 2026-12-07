@@ -172,19 +172,23 @@ private struct OutputGlyphButton: View {
     }
 }
 
-/// The outputs an app can play on, under its row, drawn as the Output list is. Choosing the system's
-/// output puts the app back to following it.
+/// The outputs an app can play on, under its row, drawn as the Output list is: System Output to follow
+/// the system's, or a device to keep the app on it.
 private struct AppOutputList: View {
     let app: AppVolumeMixer.App
     @ObservedObject var mixer: AppVolumeMixer
     @ObservedObject var outputs: SoundOutputs
 
     var body: some View {
-        let playsOn = mixer.output(of: app) ?? outputs.current
+        let pinned = mixer.output(of: app)
         VStack(spacing: 0) {
+            // Following the system's output, wherever it goes; the devices below pin the app to one.
+            OutputRow(symbol: "speaker.wave.2.fill", name: "System Output", isSelected: pinned == nil) {
+                mixer.setOutput(nil, for: app)
+            }
             ForEach(outputs.outputs) { output in
-                OutputRow(output: output, isSelected: output.id == playsOn) {
-                    mixer.setOutput(output.id == outputs.current ? nil : output.id, for: app)
+                OutputRow(output: output, isSelected: output.id == pinned) {
+                    mixer.setOutput(output.id, for: app)
                 }
             }
         }
@@ -196,19 +200,31 @@ private struct AppOutputList: View {
 
 /// An output: its icon in a circle, white when it's the one in use, then its name.
 private struct OutputRow: View {
-    let output: SoundOutputs.Output
+    let symbol: String
+    let name: String
     let isSelected: Bool
     let action: () -> Void
+
+    init(output: SoundOutputs.Output, isSelected: Bool, action: @escaping () -> Void) {
+        self.init(symbol: output.symbol, name: output.name, isSelected: isSelected, action: action)
+    }
+
+    init(symbol: String, name: String, isSelected: Bool, action: @escaping () -> Void) {
+        self.symbol = symbol
+        self.name = name
+        self.isSelected = isSelected
+        self.action = action
+    }
 
     var body: some View {
         HoverRow(action: action) {
             HStack(spacing: 10) {
-                Image(systemName: output.symbol)
+                Image(systemName: symbol)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
                     .frame(width: 26, height: 26)
                     .background(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary.opacity(0.15)), in: .circle)
-                Text(output.name).font(.system(size: 13)).lineLimit(1)
+                Text(name).font(.system(size: 13)).lineLimit(1)
             }
         }
         .accessibilityAddTraits(isSelected ? .isSelected : [])
