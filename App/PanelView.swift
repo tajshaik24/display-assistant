@@ -197,8 +197,10 @@ private struct EmptyStateView: View {
             Text("Connect a display that supports DDC/CI over USB-C, DisplayPort or HDMI.")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
         }
+        .multilineTextAlignment(.center)
+        // Take the height the wrapped text needs; a menu bar panel can offer less and truncate it.
+        .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 18)
         .padding(.horizontal, 10)
