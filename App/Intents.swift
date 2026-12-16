@@ -36,6 +36,16 @@ private func set(_ control: DisplayModel.Control, toPercent percent: Int) async 
     HUD.shared.show(control, for: displays[0])
 }
 
+/// Moves `control` up or down on each display from where it is now, and returns the first one's new percentage.
+@MainActor
+private func adjust(_ control: DisplayModel.Control, _ direction: AdjustDirection, byPercent percent: Int) async throws -> Int {
+    let displays = try await displays(supporting: control)
+    let delta = Double(percent) / 100
+    for display in displays { display.step(control, by: direction == .up ? delta : -delta) }
+    HUD.shared.show(control, for: displays[0])
+    return Int((displays[0].value(control) * 100).rounded())
+}
+
 @MainActor
 private func percent(of control: DisplayModel.Control) async throws -> Int {
     Int((try await displays(supporting: control)[0].value(control) * 100).rounded())
@@ -170,6 +180,108 @@ struct GetVolumeIntent: AppIntent {
     }
 }
 
+// MARK: - Levels and steps
+
+// Siri phrases can include a choice from a fixed list but not a number, so these are what let a level or
+// a direction be said in one sentence, without a follow-up question.
+
+enum DisplayLevel: Int, AppEnum {
+    case quarter = 25, half = 50, threeQuarters = 75, maximum = 100
+
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Level"
+    static let caseDisplayRepresentations: [DisplayLevel: DisplayRepresentation] = [
+        .quarter: DisplayRepresentation(title: "25%", synonyms: ["25 percent", "a quarter"]),
+        .half: DisplayRepresentation(title: "50%", synonyms: ["50 percent", "half"]),
+        .threeQuarters: DisplayRepresentation(title: "75%", synonyms: ["75 percent", "three quarters"]),
+        .maximum: DisplayRepresentation(title: "Maximum", synonyms: ["max", "full", "100 percent"]),
+    ]
+}
+
+enum AdjustDirection: String, AppEnum {
+    case up, down
+
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Direction"
+    static let caseDisplayRepresentations: [AdjustDirection: DisplayRepresentation] = [.up: "Up", .down: "Down"]
+}
+
+struct SetBrightnessLevelIntent: AppIntent {
+    static let title: LocalizedStringResource = "Set Display Brightness Level"
+    static let description = IntentDescription("Sets the brightness of your external display to 25%, 50%, 75% or maximum.")
+
+    @Parameter(title: "Level")
+    var level: DisplayLevel
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Set display brightness level to \(\.$level)")
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        try await set(.brightness, toPercent: level.rawValue)
+        return .result(dialog: "Display brightness set to \(level.rawValue)%.")
+    }
+}
+
+struct AdjustBrightnessIntent: AppIntent {
+    static let title: LocalizedStringResource = "Adjust Display Brightness"
+    static let description = IntentDescription("Turns the brightness of your external display up or down.")
+
+    @Parameter(title: "Direction")
+    var direction: AdjustDirection
+
+    @Parameter(title: "Amount", default: 10, inclusiveRange: (1, 100))
+    var amount: Int
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Turn \(\.$direction) display brightness by \(\.$amount)%")
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let percent = try await adjust(.brightness, direction, byPercent: amount)
+        return .result(dialog: "Display brightness set to \(percent)%.")
+    }
+}
+
+struct SetVolumeLevelIntent: AppIntent {
+    static let title: LocalizedStringResource = "Set Display Volume Level"
+    static let description = IntentDescription("Sets the speaker volume of your external display to 25%, 50%, 75% or maximum.")
+
+    @Parameter(title: "Level")
+    var level: DisplayLevel
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Set display volume level to \(\.$level)")
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        try await set(.volume, toPercent: level.rawValue)
+        return .result(dialog: "Display volume set to \(level.rawValue)%.")
+    }
+}
+
+struct AdjustVolumeIntent: AppIntent {
+    static let title: LocalizedStringResource = "Adjust Display Volume"
+    static let description = IntentDescription("Turns the speaker volume of your external display up or down.")
+
+    @Parameter(title: "Direction")
+    var direction: AdjustDirection
+
+    @Parameter(title: "Amount", default: 10, inclusiveRange: (1, 100))
+    var amount: Int
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Turn \(\.$direction) display volume by \(\.$amount)%")
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let percent = try await adjust(.volume, direction, byPercent: amount)
+        return .result(dialog: "Display volume set to \(percent)%.")
+    }
+}
+
 struct DisplayShortcuts: AppShortcutsProvider {
     static let shortcutTileColor: ShortcutTileColor = .blue
 
@@ -203,6 +315,44 @@ struct DisplayShortcuts: AppShortcutsProvider {
             phrases: ["Get brightness with \(.applicationName)", "What's my display brightness in \(.applicationName)"],
             shortTitle: "Get Brightness",
             systemImageName: "sun.min"
+        )
+        AppShortcut(
+            intent: AdjustBrightnessIntent(),
+            phrases: [
+                "Turn \(\.$direction) brightness with \(.applicationName)",
+                "Turn brightness \(\.$direction) with \(.applicationName)",
+                "Turn \(\.$direction) display brightness with \(.applicationName)",
+            ],
+            shortTitle: "Adjust Brightness",
+            systemImageName: "sun.max"
+        )
+        AppShortcut(
+            intent: SetBrightnessLevelIntent(),
+            phrases: [
+                "Set brightness to \(\.$level) with \(.applicationName)",
+                "Set display brightness to \(\.$level) with \(.applicationName)",
+            ],
+            shortTitle: "Brightness Level",
+            systemImageName: "sun.max.fill"
+        )
+        AppShortcut(
+            intent: AdjustVolumeIntent(),
+            phrases: [
+                "Turn \(\.$direction) volume with \(.applicationName)",
+                "Turn volume \(\.$direction) with \(.applicationName)",
+                "Turn \(\.$direction) display volume with \(.applicationName)",
+            ],
+            shortTitle: "Adjust Volume",
+            systemImageName: "speaker.wave.3"
+        )
+        AppShortcut(
+            intent: SetVolumeLevelIntent(),
+            phrases: [
+                "Set volume to \(\.$level) with \(.applicationName)",
+                "Set display volume to \(\.$level) with \(.applicationName)",
+            ],
+            shortTitle: "Volume Level",
+            systemImageName: "speaker.wave.2.fill"
         )
     }
 }

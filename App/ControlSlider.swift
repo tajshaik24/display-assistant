@@ -117,18 +117,24 @@ struct LevelRow: View {
     var onChange: ((Double) -> Void)?
     var onIconTap: (() -> Void)?
 
+    /// Up to the slider's edge, and within the module's own padding on the other side.
+    private static let iconHitMargin: CGFloat = 8
+
     var body: some View {
         HStack(spacing: 8) {
             // An expanded module's icons are a size up (measured from screen recordings).
             Image(systemName: isMuted ? "speaker.slash.fill" : control.lowerSymbol)
                 .font(.system(size: isExpanded ? 15 : 12, weight: .medium))
                 .frame(width: isExpanded ? 15 : 12)
+                // Clickable a little way around the icon, without moving anything: the padding is taken back below.
+                .padding(Self.iconHitMargin)
                 .contentShape(Rectangle())
                 .onTapGesture { onIconTap?() }
                 .allowsHitTesting(onIconTap != nil)
                 .accessibilityAddTraits(onIconTap == nil ? [] : .isButton)
                 .accessibilityLabel(isMuted ? "Unmute" : "Mute")
                 .accessibilityHidden(onIconTap == nil)
+                .padding(-Self.iconHitMargin)
             ControlCenterSlider(value: isMuted ? 0 : value, label: control.title, onChange: onChange)
             Image(systemName: control.higherSymbol)
                 .font(.system(size: isExpanded ? 15 : 13, weight: .medium))
