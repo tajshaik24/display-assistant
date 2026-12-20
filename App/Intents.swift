@@ -2,6 +2,15 @@ import AppIntents
 
 // Actions for Siri, Shortcuts and Spotlight. They run inside the app (launching it in the
 // background if needed) and act on the DDC monitors, like the Control Center controls.
+//
+// The ones that conform to ToolIntent (below) are what Siri AI can call, from macOS 27.3. It picks one from the
+// titles and descriptions, so those say what is controlled and in which units. Once an app has any tool,
+// Siri ignores its App Shortcuts phrases; Spotlight still uses them. The fixed-level intents exist only
+// for those phrases, so they aren't tools: to Siri they would just duplicate the ones that take a number.
+//
+// While Siri AI is a developer preview, Siri only calls the tools of a development-signed build, and only on a
+// Mac whose selected Xcode (xcode-select -p) is the one from developer.apple.com: it rejects the Mac App Store
+// Xcode, logging "[AppIntegration] … not admitted … xcode: false" at debug level. Release builds don't get them.
 
 enum DisplayIntentError: Error, CustomLocalizedStringResourceConvertible {
     case noDisplay(DisplayModel.Control)
@@ -53,9 +62,9 @@ private func percent(of control: DisplayModel.Control) async throws -> Int {
 
 struct SetBrightnessIntent: AppIntent {
     static let title: LocalizedStringResource = "Set Display Brightness"
-    static let description = IntentDescription("Sets the brightness of your external display.")
+    static let description = IntentDescription("Sets the screen brightness of the external display or monitor connected to this Mac to an exact percentage.")
 
-    @Parameter(title: "Brightness", inclusiveRange: (0, 100), requestValueDialog: "What brightness, from 0 to 100?")
+    @Parameter(title: "Brightness", description: "The brightness to set, as a percentage from 0 to 100.", inclusiveRange: (0, 100), requestValueDialog: "What brightness, from 0 to 100?")
     var percent: Int
 
     static var parameterSummary: some ParameterSummary {
@@ -71,9 +80,9 @@ struct SetBrightnessIntent: AppIntent {
 
 struct SetVolumeIntent: AppIntent {
     static let title: LocalizedStringResource = "Set Display Volume"
-    static let description = IntentDescription("Sets the speaker volume of your external display.")
+    static let description = IntentDescription("Sets the speaker volume of the external display or monitor connected to this Mac to an exact percentage.")
 
-    @Parameter(title: "Volume", inclusiveRange: (0, 100), requestValueDialog: "What volume, from 0 to 100?")
+    @Parameter(title: "Volume", description: "The volume to set, as a percentage from 0 to 100.", inclusiveRange: (0, 100), requestValueDialog: "What volume, from 0 to 100?")
     var percent: Int
 
     static var parameterSummary: some ParameterSummary {
@@ -98,9 +107,9 @@ enum MuteAction: String, AppEnum {
 
 struct SetMuteIntent: AppIntent {
     static let title: LocalizedStringResource = "Mute Display"
-    static let description = IntentDescription("Mutes or unmutes your external display's speakers.")
+    static let description = IntentDescription("Mutes or unmutes the speakers of the external display or monitor connected to this Mac.")
 
-    @Parameter(title: "Action", default: .toggle)
+    @Parameter(title: "Action", description: "Whether to mute, unmute, or switch between the two.", default: .toggle)
     var action: MuteAction
 
     static var parameterSummary: some ParameterSummary {
@@ -123,9 +132,9 @@ struct SetMuteIntent: AppIntent {
 
 struct SetHDRIntent: AppIntent {
     static let title: LocalizedStringResource = "Set Display HDR"
-    static let description = IntentDescription("Turns High Dynamic Range on or off for your displays that support it.")
+    static let description = IntentDescription("Turns High Dynamic Range (HDR) on or off for the displays connected to this Mac that support it.")
 
-    @Parameter(title: "Action", default: .toggle)
+    @Parameter(title: "Action", description: "Whether to turn HDR on, off, or switch between the two.", default: .toggle)
     var action: HDRAction
 
     static var parameterSummary: some ParameterSummary {
@@ -160,7 +169,7 @@ enum HDRAction: String, AppEnum {
 
 struct GetBrightnessIntent: AppIntent {
     static let title: LocalizedStringResource = "Get Display Brightness"
-    static let description = IntentDescription("Returns your external display's brightness, from 0 to 100.")
+    static let description = IntentDescription("Returns the current screen brightness of the external display or monitor, as a percentage from 0 to 100.")
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<Int> & ProvidesDialog {
@@ -171,7 +180,7 @@ struct GetBrightnessIntent: AppIntent {
 
 struct GetVolumeIntent: AppIntent {
     static let title: LocalizedStringResource = "Get Display Volume"
-    static let description = IntentDescription("Returns your external display's speaker volume, from 0 to 100.")
+    static let description = IntentDescription("Returns the current speaker volume of the external display or monitor, as a percentage from 0 to 100.")
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<Int> & ProvidesDialog {
@@ -224,12 +233,12 @@ struct SetBrightnessLevelIntent: AppIntent {
 
 struct AdjustBrightnessIntent: AppIntent {
     static let title: LocalizedStringResource = "Adjust Display Brightness"
-    static let description = IntentDescription("Turns the brightness of your external display up or down.")
+    static let description = IntentDescription("Turns the screen brightness of the external display or monitor connected to this Mac up or down from where it is now. Use for requests to make the screen brighter or dimmer.")
 
-    @Parameter(title: "Direction")
+    @Parameter(title: "Direction", description: "Whether to turn the brightness up or down.")
     var direction: AdjustDirection
 
-    @Parameter(title: "Amount", default: 10, inclusiveRange: (1, 100))
+    @Parameter(title: "Amount", description: "How far to move it, in percentage points from 1 to 100. Leave at 10 unless an amount is given.", default: 10, inclusiveRange: (1, 100))
     var amount: Int
 
     static var parameterSummary: some ParameterSummary {
@@ -263,12 +272,12 @@ struct SetVolumeLevelIntent: AppIntent {
 
 struct AdjustVolumeIntent: AppIntent {
     static let title: LocalizedStringResource = "Adjust Display Volume"
-    static let description = IntentDescription("Turns the speaker volume of your external display up or down.")
+    static let description = IntentDescription("Turns the speaker volume of the external display or monitor connected to this Mac up or down from where it is now. Use for requests to make it louder or quieter.")
 
-    @Parameter(title: "Direction")
+    @Parameter(title: "Direction", description: "Whether to turn the volume up or down.")
     var direction: AdjustDirection
 
-    @Parameter(title: "Amount", default: 10, inclusiveRange: (1, 100))
+    @Parameter(title: "Amount", description: "How far to move it, in percentage points from 1 to 100. Leave at 10 unless an amount is given.", default: 10, inclusiveRange: (1, 100))
     var amount: Int
 
     static var parameterSummary: some ParameterSummary {
@@ -281,6 +290,34 @@ struct AdjustVolumeIntent: AppIntent {
         return .result(dialog: "Display volume set to \(percent)%.")
     }
 }
+
+// MARK: - Siri tools
+
+// Declared here rather than with `@AppIntent(.tool)`, which can't be used on types that also run on macOS 26.
+
+@available(macOS 27.3, *)
+extension SetBrightnessIntent: ToolIntent {}
+
+@available(macOS 27.3, *)
+extension AdjustBrightnessIntent: ToolIntent {}
+
+@available(macOS 27.3, *)
+extension GetBrightnessIntent: ToolIntent {}
+
+@available(macOS 27.3, *)
+extension SetVolumeIntent: ToolIntent {}
+
+@available(macOS 27.3, *)
+extension AdjustVolumeIntent: ToolIntent {}
+
+@available(macOS 27.3, *)
+extension GetVolumeIntent: ToolIntent {}
+
+@available(macOS 27.3, *)
+extension SetMuteIntent: ToolIntent {}
+
+@available(macOS 27.3, *)
+extension SetHDRIntent: ToolIntent {}
 
 struct DisplayShortcuts: AppShortcutsProvider {
     static let shortcutTileColor: ShortcutTileColor = .blue
