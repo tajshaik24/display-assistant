@@ -22,8 +22,8 @@ with your Apple displays:
   mute toggle (see [Control Center](#control-center)).
 - **Per-app volume and output** — turn any app up or down on its own, or send it to a different
   output, from the Sound view (see [Sound](#sound)).
-- **Shortcuts, Siri & Spotlight** — set, get, or turn brightness and volume up and down, mute, and
-  switch HDR: say "Turn up brightness with Display Assistant", or use an automation when a movie app opens.
+- **Shortcuts & Spotlight** — set, get, or turn brightness and volume up and down, mute, and
+  switch HDR from a shortcut, from Spotlight, or with an automation when a movie app opens.
 - **`displayctl`** — a command-line tool for scripts (brightness, volume, mute, HDR).
 
 Displays macOS controls itself (the built-in display, Studio Display, Pro Display XDR, LG UltraFine)
@@ -101,7 +101,7 @@ never touched.
 ## Brightness sync
 
 With two or more displays, the panel shows a **Sync Brightness** button. While it is on, changing
-any display's brightness — from the panel, the keyboard, Control Center, Siri, or macOS itself
+any display's brightness — from the panel, the keyboard, Control Center, Shortcuts, or macOS itself
 (auto-brightness, the native keys) — moves the others with it.
 
 - All displays show the same percentage, so they move together in even steps. When sync is
