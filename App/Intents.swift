@@ -16,6 +16,9 @@ enum DisplayIntentError: Error, CustomLocalizedStringResourceConvertible {
     case noDisplay(DisplayModel.Control)
     case noHDR
     case hdrFailed
+    case notConnected(String)
+    case unsupported(String, DisplayModel.Control)
+    case noHDROn(String)
 
     var localizedStringResource: LocalizedStringResource {
         switch self {
@@ -23,32 +26,44 @@ enum DisplayIntentError: Error, CustomLocalizedStringResourceConvertible {
         case .noDisplay(.volume): "No connected display supports volume control."
         case .noHDR: "No connected display supports HDR."
         case .hdrFailed: "macOS didn't switch HDR."
+        case .notConnected(let name): "\(name) isn't connected."
+        case .unsupported(let name, .brightness): "\(name) doesn't support brightness control."
+        case .unsupported(let name, .volume): "\(name) doesn't support volume control."
+        case .noHDROn(let name): "\(name) doesn't support HDR."
         }
     }
 }
 
+/// The chosen monitor, or without one, every display the app drives for `control`.
 @MainActor
-private func displays(supporting control: DisplayModel.Control) async throws -> [DisplayModel] {
+private func displays(supporting control: DisplayModel.Control, on monitor: MonitorEntity?) async throws -> [DisplayModel] {
     let store = DisplayStore.shared
     await store.waitUntilLoaded()
-    let displays = store.commandTargets(for: control)
-    guard !displays.isEmpty else { throw DisplayIntentError.noDisplay(control) }
+    let displays: [DisplayModel]
+    if let monitor {
+        guard let display = Monitors.display(for: monitor) else { throw DisplayIntentError.notConnected(monitor.name) }
+        guard display.supports(control) else { throw DisplayIntentError.unsupported(monitor.name, control) }
+        displays = [display]
+    } else {
+        displays = store.commandTargets(for: control)
+        guard !displays.isEmpty else { throw DisplayIntentError.noDisplay(control) }
+    }
     // Report and toggle from what the monitors say now, not what they said when the app last looked.
     for display in displays { await display.refresh() }
     return displays
 }
 
 @MainActor
-private func set(_ control: DisplayModel.Control, toPercent percent: Int) async throws {
-    let displays = try await displays(supporting: control)
+private func set(_ control: DisplayModel.Control, toPercent percent: Int, on monitor: MonitorEntity?) async throws {
+    let displays = try await displays(supporting: control, on: monitor)
     for display in displays { display.set(control, to: Double(percent) / 100) }
     HUD.shared.show(control, for: displays[0])
 }
 
 /// Moves `control` up or down on each display from where it is now, and returns the first one's new percentage.
 @MainActor
-private func adjust(_ control: DisplayModel.Control, _ direction: AdjustDirection, byPercent percent: Int) async throws -> Int {
-    let displays = try await displays(supporting: control)
+private func adjust(_ control: DisplayModel.Control, _ direction: AdjustDirection, byPercent percent: Int, on monitor: MonitorEntity?) async throws -> Int {
+    let displays = try await displays(supporting: control, on: monitor)
     let delta = Double(percent) / 100
     for display in displays { display.step(control, by: direction == .up ? delta : -delta) }
     HUD.shared.show(control, for: displays[0])
@@ -56,43 +71,52 @@ private func adjust(_ control: DisplayModel.Control, _ direction: AdjustDirectio
 }
 
 @MainActor
-private func percent(of control: DisplayModel.Control) async throws -> Int {
-    Int((try await displays(supporting: control)[0].value(control) * 100).rounded())
+private func percent(of control: DisplayModel.Control, on monitor: MonitorEntity?) async throws -> Int {
+    Int((try await displays(supporting: control, on: monitor)[0].value(control) * 100).rounded())
 }
+
+/// "Display" for every display, or the chosen monitor's name.
+private func subject(_ monitor: MonitorEntity?) -> String { monitor?.name ?? "Display" }
 
 struct SetBrightnessIntent: AppIntent {
     static let title: LocalizedStringResource = "Set Display Brightness"
-    static let description = IntentDescription("Sets the screen brightness of the external display or monitor connected to this Mac to an exact percentage.")
+    static let description = IntentDescription("Sets the screen brightness of the external monitors connected to this Mac, or of one chosen monitor, to an exact percentage.")
 
     @Parameter(title: "Brightness", description: "The brightness to set, as a percentage from 0 to 100.", inclusiveRange: (0, 100), requestValueDialog: "What brightness, from 0 to 100?")
     var percent: Int
 
+    @Parameter(title: "Monitor", description: "Which display to change, such as the left monitor or one named by its model. Leave empty to change every monitor the app controls.")
+    var monitor: MonitorEntity?
+
     static var parameterSummary: some ParameterSummary {
-        Summary("Set display brightness to \(\.$percent)%")
+        Summary("Set display brightness to \(\.$percent)%") { \.$monitor }
     }
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        try await set(.brightness, toPercent: percent)
-        return .result(dialog: "Display brightness set to \(percent)%.")
+        try await set(.brightness, toPercent: percent, on: monitor)
+        return .result(dialog: "\(subject(monitor)) brightness set to \(percent)%.")
     }
 }
 
 struct SetVolumeIntent: AppIntent {
     static let title: LocalizedStringResource = "Set Display Volume"
-    static let description = IntentDescription("Sets the speaker volume of the external display or monitor connected to this Mac to an exact percentage.")
+    static let description = IntentDescription("Sets the speaker volume of the external monitors connected to this Mac, or of one chosen monitor, to an exact percentage.")
 
     @Parameter(title: "Volume", description: "The volume to set, as a percentage from 0 to 100.", inclusiveRange: (0, 100), requestValueDialog: "What volume, from 0 to 100?")
     var percent: Int
 
+    @Parameter(title: "Monitor", description: "Which display to change, such as the left monitor or one named by its model. Leave empty to change every monitor the app controls.")
+    var monitor: MonitorEntity?
+
     static var parameterSummary: some ParameterSummary {
-        Summary("Set display volume to \(\.$percent)%")
+        Summary("Set display volume to \(\.$percent)%") { \.$monitor }
     }
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        try await set(.volume, toPercent: percent)
-        return .result(dialog: "Display volume set to \(percent)%.")
+        try await set(.volume, toPercent: percent, on: monitor)
+        return .result(dialog: "\(subject(monitor)) volume set to \(percent)%.")
     }
 }
 
@@ -107,18 +131,21 @@ enum MuteAction: String, AppEnum {
 
 struct SetMuteIntent: AppIntent {
     static let title: LocalizedStringResource = "Mute Display"
-    static let description = IntentDescription("Mutes or unmutes the speakers of the external display or monitor connected to this Mac.")
+    static let description = IntentDescription("Mutes or unmutes the speakers of the external monitors connected to this Mac, or of one chosen monitor.")
 
     @Parameter(title: "Action", description: "Whether to mute, unmute, or switch between the two.", default: .toggle)
     var action: MuteAction
 
+    @Parameter(title: "Monitor", description: "Which display to change, such as the left monitor or one named by its model. Leave empty to change every monitor the app controls.")
+    var monitor: MonitorEntity?
+
     static var parameterSummary: some ParameterSummary {
-        Summary("\(\.$action) display sound")
+        Summary("\(\.$action) display sound") { \.$monitor }
     }
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let displays = try await displays(supporting: .volume)
+        let displays = try await displays(supporting: .volume, on: monitor)
         let muted = switch action {
         case .mute: true
         case .unmute: false
@@ -126,27 +153,37 @@ struct SetMuteIntent: AppIntent {
         }
         for display in displays { display.setMuted(muted) }
         HUD.shared.show(.volume, for: displays[0])
-        return .result(dialog: muted ? "Display muted." : "Display unmuted.")
+        return .result(dialog: muted ? "\(subject(monitor)) muted." : "\(subject(monitor)) unmuted.")
     }
 }
 
 struct SetHDRIntent: AppIntent {
     static let title: LocalizedStringResource = "Set Display HDR"
-    static let description = IntentDescription("Turns High Dynamic Range (HDR) on or off for the displays connected to this Mac that support it.")
+    static let description = IntentDescription("Turns High Dynamic Range (HDR) on or off for the displays connected to this Mac that support it, or for one chosen display.")
 
     @Parameter(title: "Action", description: "Whether to turn HDR on, off, or switch between the two.", default: .toggle)
     var action: HDRAction
 
+    @Parameter(title: "Monitor", description: "Which display to change, such as the left monitor or one named by its model. Leave empty to change every monitor the app controls.")
+    var monitor: MonitorEntity?
+
     static var parameterSummary: some ParameterSummary {
-        Summary("\(\.$action) display HDR")
+        Summary("\(\.$action) display HDR") { \.$monitor }
     }
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let store = DisplayStore.shared
         await store.waitUntilLoaded()
-        let displays = store.displays.filter(\.supportsHDR)
-        guard !displays.isEmpty else { throw DisplayIntentError.noHDR }
+        let displays: [DisplayModel]
+        if let monitor {
+            guard let display = Monitors.display(for: monitor) else { throw DisplayIntentError.notConnected(monitor.name) }
+            guard display.supportsHDR else { throw DisplayIntentError.noHDROn(monitor.name) }
+            displays = [display]
+        } else {
+            displays = store.displays.filter(\.supportsHDR)
+            guard !displays.isEmpty else { throw DisplayIntentError.noHDR }
+        }
         let enabled = switch action {
         case .turnOn: true
         case .turnOff: false
@@ -169,23 +206,37 @@ enum HDRAction: String, AppEnum {
 
 struct GetBrightnessIntent: AppIntent {
     static let title: LocalizedStringResource = "Get Display Brightness"
-    static let description = IntentDescription("Returns the current screen brightness of the external display or monitor, as a percentage from 0 to 100.")
+    static let description = IntentDescription("Returns the current screen brightness of an external monitor, as a percentage from 0 to 100.")
+
+    @Parameter(title: "Monitor", description: "Which display to read, such as the left monitor or one named by its model. Leave empty for the first monitor the app controls.")
+    var monitor: MonitorEntity?
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Get display brightness") { \.$monitor }
+    }
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<Int> & ProvidesDialog {
-        let value = try await percent(of: .brightness)
-        return .result(value: value, dialog: "Display brightness is \(value)%.")
+        let value = try await percent(of: .brightness, on: monitor)
+        return .result(value: value, dialog: "\(subject(monitor)) brightness is \(value)%.")
     }
 }
 
 struct GetVolumeIntent: AppIntent {
     static let title: LocalizedStringResource = "Get Display Volume"
-    static let description = IntentDescription("Returns the current speaker volume of the external display or monitor, as a percentage from 0 to 100.")
+    static let description = IntentDescription("Returns the current speaker volume of an external monitor, as a percentage from 0 to 100.")
+
+    @Parameter(title: "Monitor", description: "Which display to read, such as the left monitor or one named by its model. Leave empty for the first monitor the app controls.")
+    var monitor: MonitorEntity?
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Get display volume") { \.$monitor }
+    }
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<Int> & ProvidesDialog {
-        let value = try await percent(of: .volume)
-        return .result(value: value, dialog: "Display volume is \(value)%.")
+        let value = try await percent(of: .volume, on: monitor)
+        return .result(value: value, dialog: "\(subject(monitor)) volume is \(value)%.")
     }
 }
 
@@ -220,20 +271,23 @@ struct SetBrightnessLevelIntent: AppIntent {
     @Parameter(title: "Level")
     var level: DisplayLevel
 
+    @Parameter(title: "Monitor", description: "Which display to change, such as the left monitor or one named by its model. Leave empty to change every monitor the app controls.")
+    var monitor: MonitorEntity?
+
     static var parameterSummary: some ParameterSummary {
-        Summary("Set display brightness level to \(\.$level)")
+        Summary("Set display brightness level to \(\.$level)") { \.$monitor }
     }
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        try await set(.brightness, toPercent: level.rawValue)
-        return .result(dialog: "Display brightness set to \(level.rawValue)%.")
+        try await set(.brightness, toPercent: level.rawValue, on: monitor)
+        return .result(dialog: "\(subject(monitor)) brightness set to \(level.rawValue)%.")
     }
 }
 
 struct AdjustBrightnessIntent: AppIntent {
     static let title: LocalizedStringResource = "Adjust Display Brightness"
-    static let description = IntentDescription("Turns the screen brightness of the external display or monitor connected to this Mac up or down from where it is now. Use for requests to make the screen brighter or dimmer.")
+    static let description = IntentDescription("Turns the screen brightness of the external monitors connected to this Mac, or of one chosen monitor, up or down from where it is now. Use for requests to make the screen brighter or dimmer.")
 
     @Parameter(title: "Direction", description: "Whether to turn the brightness up or down.")
     var direction: AdjustDirection
@@ -241,14 +295,17 @@ struct AdjustBrightnessIntent: AppIntent {
     @Parameter(title: "Amount", description: "How far to move it, in percentage points from 1 to 100. Leave at 10 unless an amount is given.", default: 10, inclusiveRange: (1, 100))
     var amount: Int
 
+    @Parameter(title: "Monitor", description: "Which display to change, such as the left monitor or one named by its model. Leave empty to change every monitor the app controls.")
+    var monitor: MonitorEntity?
+
     static var parameterSummary: some ParameterSummary {
-        Summary("Turn \(\.$direction) display brightness by \(\.$amount)%")
+        Summary("Turn \(\.$direction) display brightness by \(\.$amount)%") { \.$monitor }
     }
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let percent = try await adjust(.brightness, direction, byPercent: amount)
-        return .result(dialog: "Display brightness set to \(percent)%.")
+        let percent = try await adjust(.brightness, direction, byPercent: amount, on: monitor)
+        return .result(dialog: "\(subject(monitor)) brightness set to \(percent)%.")
     }
 }
 
@@ -259,20 +316,23 @@ struct SetVolumeLevelIntent: AppIntent {
     @Parameter(title: "Level")
     var level: DisplayLevel
 
+    @Parameter(title: "Monitor", description: "Which display to change, such as the left monitor or one named by its model. Leave empty to change every monitor the app controls.")
+    var monitor: MonitorEntity?
+
     static var parameterSummary: some ParameterSummary {
-        Summary("Set display volume level to \(\.$level)")
+        Summary("Set display volume level to \(\.$level)") { \.$monitor }
     }
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        try await set(.volume, toPercent: level.rawValue)
-        return .result(dialog: "Display volume set to \(level.rawValue)%.")
+        try await set(.volume, toPercent: level.rawValue, on: monitor)
+        return .result(dialog: "\(subject(monitor)) volume set to \(level.rawValue)%.")
     }
 }
 
 struct AdjustVolumeIntent: AppIntent {
     static let title: LocalizedStringResource = "Adjust Display Volume"
-    static let description = IntentDescription("Turns the speaker volume of the external display or monitor connected to this Mac up or down from where it is now. Use for requests to make it louder or quieter.")
+    static let description = IntentDescription("Turns the speaker volume of the external monitors connected to this Mac, or of one chosen monitor, up or down from where it is now. Use for requests to make it louder or quieter.")
 
     @Parameter(title: "Direction", description: "Whether to turn the volume up or down.")
     var direction: AdjustDirection
@@ -280,14 +340,17 @@ struct AdjustVolumeIntent: AppIntent {
     @Parameter(title: "Amount", description: "How far to move it, in percentage points from 1 to 100. Leave at 10 unless an amount is given.", default: 10, inclusiveRange: (1, 100))
     var amount: Int
 
+    @Parameter(title: "Monitor", description: "Which display to change, such as the left monitor or one named by its model. Leave empty to change every monitor the app controls.")
+    var monitor: MonitorEntity?
+
     static var parameterSummary: some ParameterSummary {
-        Summary("Turn \(\.$direction) display volume by \(\.$amount)%")
+        Summary("Turn \(\.$direction) display volume by \(\.$amount)%") { \.$monitor }
     }
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let percent = try await adjust(.volume, direction, byPercent: amount)
-        return .result(dialog: "Display volume set to \(percent)%.")
+        let percent = try await adjust(.volume, direction, byPercent: amount, on: monitor)
+        return .result(dialog: "\(subject(monitor)) volume set to \(percent)%.")
     }
 }
 

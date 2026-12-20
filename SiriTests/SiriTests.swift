@@ -51,6 +51,8 @@ struct SiriTests {
         SiriScenario { UserTurn("Make my monitor brighter with Display Assistant") { Calls { adjustBrightness } } }
         SiriScenario { UserTurn("Set my monitor's brightness to 40% with Display Assistant") { Calls { setBrightness } } }
         SiriScenario { UserTurn("What's my monitor's brightness in Display Assistant?") { Calls { getBrightness } } }
+        // Picks the monitor entity by a property; "main" holds on any setup, unlike "left" or a model name.
+        SiriScenario { UserTurn("Set the brightness of my main monitor to 60% with Display Assistant") { Calls { setBrightness } } }
     })
 
     static let sound = DisplayEvaluation(name: "Sound", dataset: SiriScenarioLoader {

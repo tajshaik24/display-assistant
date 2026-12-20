@@ -58,11 +58,11 @@ private struct DisplaySection: View {
                 ControlSlider(
                     control: .brightness,
                     value: display.value(.brightness),
-                    onChange: { display.set(.brightness, to: $0); Donations.level(.brightness, $0) }
+                    onChange: { display.set(.brightness, to: $0); Donations.level(.brightness, $0, on: display) }
                 ) {
                     if display.supportsHDR {
                         CircleToggle(title: "High Dynamic Range", isOn: display.isHDREnabled) {
-                            if display.setHDR(!display.isHDREnabled) { Donations.hdr(display.isHDREnabled) }
+                            if display.setHDR(!display.isHDREnabled) { Donations.hdr(display.isHDREnabled, on: display) }
                         } glyph: {
                             Text("HDR").font(.system(size: 8.5, weight: .heavy))
                         }
@@ -76,8 +76,8 @@ private struct DisplaySection: View {
                     control: .volume,
                     value: display.value(.volume),
                     isMuted: display.isMuted,
-                    onChange: { display.set(.volume, to: $0); Donations.level(.volume, $0) },
-                    onIconTap: { display.setMuted(!display.isMuted); Donations.mute(display.isMuted) }
+                    onChange: { display.set(.volume, to: $0); Donations.level(.volume, $0, on: display) },
+                    onIconTap: { display.setMuted(!display.isMuted); Donations.mute(display.isMuted, on: display) }
                 )
                 .modifier(ModuleBackground())
             }

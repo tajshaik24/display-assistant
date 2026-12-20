@@ -19,6 +19,10 @@ let package = Package(
             dependencies: ["CIOAVService"],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
+        .testTarget(
+            name: "DisplayKitTests",
+            dependencies: ["DisplayKit"]
+        ),
         .executableTarget(
             name: "displayctl",
             dependencies: ["DisplayKit"],

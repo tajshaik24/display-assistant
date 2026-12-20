@@ -23,7 +23,9 @@ with your Apple displays:
 - **Per-app volume and output** — turn any app up or down on its own, or send it to a different
   output, from the Sound view (see [Sound](#sound)).
 - **Shortcuts & Spotlight** — set, get, or turn brightness and volume up and down, mute, and
-  switch HDR from a shortcut, from Spotlight, or with an automation when a movie app opens.
+  switch HDR from a shortcut, from Spotlight, or with an automation when a movie app opens. Each
+  action works on every monitor, or on one you pick by name or by where it sits (left, right,
+  middle, top or bottom, as arranged in Displays settings).
 - **`displayctl`** — a command-line tool for scripts (brightness, volume, mute, HDR).
 
 Displays macOS controls itself (the built-in display, Studio Display, Pro Display XDR, LG UltraFine)
