@@ -75,3 +75,31 @@ targets:
         com.apple.security.app-sandbox: true
         com.apple.security.application-groups:
           - LDUCPMFSMH.com.tajshaik.DisplayAssistant
+  DisplayAssistantSiriTests:
+    type: bundle.ui-testing
+    platform: macOS
+    deploymentTarget: "27.3"
+    sources: [SiriTests]
+    dependencies:
+      - target: DisplayAssistant
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tajshaik.DisplayAssistant.SiriTests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  DisplayAssistant:
+    build:
+      targets:
+        DisplayAssistant: all
+    run:
+      config: Debug
+    archive:
+      config: Release
+  SiriEval:
+    build:
+      targets:
+        DisplayAssistant: all
+        DisplayAssistantSiriTests: [test]
+    test:
+      parallelizeBuildables: false
+      targets: [DisplayAssistantSiriTests]
