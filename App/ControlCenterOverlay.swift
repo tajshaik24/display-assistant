@@ -817,15 +817,15 @@ private struct OverlayControls: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             if let lower = layout.lower {
-                StepIcon(symbol: control.lowerSymbol, frame: lower) { display.step(control, by: -KeyStep.normal) }
+                StepIcon(symbol: control.lowerSymbol, frame: lower) { display.step(control, by: -KeyStep.normal); Donations.step(control, up: false) }
             }
             if let higher = layout.higher {
-                StepIcon(symbol: control.higherSymbol, frame: higher) { display.step(control, by: KeyStep.normal) }
+                StepIcon(symbol: control.higherSymbol, frame: higher) { display.step(control, by: KeyStep.normal); Donations.step(control, up: true) }
             }
             ControlCenterSlider(
                 value: control == .volume && display.isMuted ? 0 : display.value(control),
                 label: control.title
-            ) { display.set(control, to: $0) }
+            ) { display.set(control, to: $0); Donations.level(control, $0) }
             .frame(width: layout.slider.width)
             .position(x: layout.slider.midX, y: layout.slider.midY)
         }

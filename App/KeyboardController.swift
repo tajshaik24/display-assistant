@@ -65,6 +65,13 @@ final class KeyboardController: ObservableObject {
         case .mute: display.setMuted(!display.isMuted)
         }
         switch key {
+        case .brightnessUp: Donations.step(.brightness, up: true)
+        case .brightnessDown: Donations.step(.brightness, up: false)
+        case .volumeUp: Donations.step(.volume, up: true)
+        case .volumeDown: Donations.step(.volume, up: false)
+        case .mute: Donations.mute(display.isMuted)
+        }
+        switch key {
         case .brightnessUp, .brightnessDown: HUD.shared.show(.brightness, for: display)
         case .volumeUp, .volumeDown, .mute: HUD.shared.show(.volume, for: display)
         }
