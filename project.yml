@@ -15,7 +15,7 @@ settings:
     CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: Apple Development
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.16"
+    MARKETING_VERSION: "1.17"
     CURRENT_PROJECT_VERSION: "1"
     ENABLE_HARDENED_RUNTIME: YES
 targets:
@@ -86,6 +86,15 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.tajshaik.DisplayAssistant.SiriTests
         GENERATE_INFOPLIST_FILE: YES
+  DisplayAssistantIntentTests:
+    type: bundle.ui-testing
+    platform: macOS
+    deploymentTarget: "27.3"
+    sources: [IntentTests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tajshaik.DisplayAssistant.IntentTests
+        GENERATE_INFOPLIST_FILE: YES
 schemes:
   DisplayAssistant:
     build:
@@ -103,3 +112,9 @@ schemes:
     test:
       parallelizeBuildables: false
       targets: [DisplayAssistantSiriTests]
+  IntentTests:
+    build:
+      targets:
+        DisplayAssistantIntentTests: [test]
+    test:
+      targets: [DisplayAssistantIntentTests]
