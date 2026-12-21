@@ -152,7 +152,7 @@ the first release without it must also carry what Sparkle reads: attach `build/a
 `build/DisplayAssistant-X.Y.Z.zip` too (`build-app.sh` still writes both, signed with the EdDSA key in the
 login keychain, account `display-assistant`). Installed copies then update through Sparkle one last time and
 every update after that goes through app-updater. Once the transition release has been out long enough, delete
-the appcast block in `build-app.sh` (marked *TRANSITION*) and this paragraph.
+the appcast block in `build-app.sh` and `SUPublicEDKey` in `project.yml` (both marked *TRANSITION*) and this paragraph.
 
 ## Development
 
