@@ -5,6 +5,8 @@ import SwiftUI
 struct SettingsView: View {
     @ObservedObject var keyboard: KeyboardController
     @ObservedObject var updater: Updater
+    @ObservedObject private var store = DisplayStore.shared
+    @ObservedObject private var names = DisplayNames.shared
 
     @State private var launchesAtLogin = LoginItem.isEnabled
     @AppStorage(DisplayAssistantApp.soundMenuKey) private var showsSoundMenu = false
@@ -19,6 +21,26 @@ struct SettingsView: View {
                 Toggle(isOn: $showsSoundMenu) {
                     Text("Show Sound in the menu bar")
                     Text("A Sound menu with a slider for each app. To use it in place of Apple's, hide Sound in Control Center settings.")
+                }
+            }
+
+            if !store.displays.isEmpty {
+                Section {
+                    ForEach(store.displays) { display in
+                        TextField(text: Binding(
+                            get: { names.typedName(for: display.uuid) },
+                            set: { names.setName($0, for: display.uuid) }
+                        ), prompt: Text(display.name)) {
+                            Text(display.name)
+                            if let position = Monitors.entity(for: display)?.position, !position.isEmpty {
+                                Text(position)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Displays")
+                } footer: {
+                    Text("Names show in the menu and in Shortcuts. Leave one empty to use the model name.")
                 }
             }
 

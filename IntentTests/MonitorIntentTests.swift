@@ -1,4 +1,5 @@
 import AppIntentsTesting
+import Foundation
 import Testing
 
 // Runs the app's actions the way Shortcuts and Siri do, against the installed Display Assistant and the
@@ -137,4 +138,46 @@ struct MonitorIntentTests {
         }
         #expect(try await percent("Brightness", on: entity) == before)
     }
+
+    @Test("A renamed monitor shows its new name, keeps its model name, and still works")
+    func renamedMonitor() async throws {
+        let entity = try await monitor()
+        let id = entity.identifier.instanceIdentifier
+        let model: String = try entity.model
+        // Settings stores names here; the app watches it, so writing it is the same as typing in Settings.
+        let defaults = try #require(UserDefaults(suiteName: "com.tajshaik.DisplayAssistant"))
+        let before = defaults.dictionary(forKey: "DisplayNames")
+        defer {
+            if let before { defaults.set(before, forKey: "DisplayNames") } else { defaults.removeObject(forKey: "DisplayNames") }
+        }
+
+        var names = before ?? [:]
+        names[id] = "  Test Desk "
+        defaults.set(names, forKey: "DisplayNames")
+        let renamed = try await waitForName(of: id) { $0 == "Test Desk" }
+        #expect(try renamed.model == model, "The model name stays available")
+        try await restoring("Brightness", on: renamed) {
+            try await run("SetBrightnessIntent", ["percent": 35, "monitor": renamed])
+            #expect(abs(try await percent("Brightness", on: renamed) - 35) <= 1)
+        }
+
+        names[id] = "   "
+        defaults.set(names, forKey: "DisplayNames")
+        _ = try await waitForName(of: id) { $0 == model }
+    }
 }
+
+/// Polls the app's monitors until the one with `id` has a name `matching`, for up to 5 seconds.
+private func waitForName(of id: String, matching: (String) -> Bool) async throws -> AnyAppEntity {
+    var last = ""
+    for _ in 0..<25 {
+        if let entity = try await monitors.allEntities().first(where: { $0.identifier.instanceIdentifier == id }) {
+            last = try entity.name
+            if matching(last) { return entity }
+        }
+        try await Task.sleep(for: .milliseconds(200))
+    }
+    Issue.record("The monitor's name stayed \"\(last)\"")
+    throw CancellationError()
+}
+

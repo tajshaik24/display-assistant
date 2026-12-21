@@ -26,6 +26,8 @@ with your Apple displays:
   switch HDR from a shortcut, from Spotlight, or with an automation when a movie app opens. Each
   action works on every monitor, or on one you pick by name or by where it sits (left, right,
   middle, top or bottom, as arranged in Displays settings).
+- **Display names** — give each monitor a name in Settings, such as "Desk", for the menu and for
+  Shortcuts. Two identical monitors no longer look the same.
 - **`displayctl`** — a command-line tool for scripts (brightness, volume, mute, HDR).
 
 Displays macOS controls itself (the built-in display, Studio Display, Pro Display XDR, LG UltraFine)

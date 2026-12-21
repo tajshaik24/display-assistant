@@ -95,6 +95,13 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.tajshaik.DisplayAssistant.IntentTests
         GENERATE_INFOPLIST_FILE: YES
+    entitlements:
+      path: IntentTests/IntentTests.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        # Lets the rename test set a display's name in the app's settings, as Settings does.
+        com.apple.security.temporary-exception.shared-preference.read-write:
+          - com.tajshaik.DisplayAssistant
 schemes:
   DisplayAssistant:
     build:

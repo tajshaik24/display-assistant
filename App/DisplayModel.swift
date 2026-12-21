@@ -17,7 +17,11 @@ final class DisplayModel: ObservableObject, Identifiable {
     }
 
     let id: CGDirectDisplayID
+    /// The model name macOS reports. It matches the display to its sound output and to Control Center, so
+    /// it never changes; what people see is `displayName`.
     let name: String
+    /// The display's UUID, which survives reconnecting and sleep, unlike its CGDirectDisplayID.
+    let uuid: String
     let isBuiltIn: Bool
     /// True when macOS controls the brightness itself: built-in, Studio Display, ..., and third-party
     /// monitors while HDR is on. Brightness then goes through macOS; a third-party monitor's volume
@@ -100,6 +104,7 @@ final class DisplayModel: ObservableObject, Identifiable {
         let display = discovered.display
         id = display.id
         name = display.name
+        uuid = Self.uuid(of: display.id)
         isBuiltIn = display.isBuiltIn
         isNative = display.hasNativeBrightness
         supportsHDR = discovered.supportsHDR
@@ -128,6 +133,16 @@ final class DisplayModel: ObservableObject, Identifiable {
         guard HDRMode.setEnabled(id, enabled) else { return false }
         isHDREnabled = enabled
         return true
+    }
+
+    /// The name given in Settings, or the model name.
+    var displayName: String { DisplayNames.shared.name(for: uuid) ?? name }
+
+    static func uuid(of id: CGDirectDisplayID) -> String {
+        guard let uuid = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue(),
+              let string = CFUUIDCreateString(nil, uuid) as String?
+        else { return "display-\(id)" }
+        return string
     }
 
     var screen: NSScreen? {

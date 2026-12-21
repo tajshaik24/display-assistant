@@ -21,6 +21,10 @@ struct MonitorEntity: AppEntity {
     @Property(title: "Name")
     var name: String
 
+    /// The model name macOS reports; the same as `name` unless the display was renamed in Settings.
+    @Property(title: "Model")
+    var model: String
+
     @Property(title: "Position")
     var position: String
 
@@ -37,13 +41,15 @@ struct MonitorEntity: AppEntity {
         let details = [position, isVertical ? "Vertical" : ""].filter { !$0.isEmpty }
         return DisplayRepresentation(
             title: "\(name)",
-            subtitle: details.isEmpty ? nil : "\(details.joined(separator: ", "))"
+            subtitle: details.isEmpty ? nil : "\(details.joined(separator: ", "))",
+            synonyms: model == name ? [] : ["\(model)"]
         )
     }
 
-    init(id: String, name: String, position: String, isVertical: Bool, isMain: Bool, isBuiltIn: Bool) {
+    init(id: String, name: String, model: String, position: String, isVertical: Bool, isMain: Bool, isBuiltIn: Bool) {
         self.id = id
         self.name = name
+        self.model = model
         self.position = position
         self.isVertical = isVertical
         self.isMain = isMain
@@ -66,7 +72,7 @@ struct MonitorQuery: EnumerableEntityQuery {
         // instead of failing with a generic error.
         return identifiers.map { id in
             connected.first { $0.id == id }
-                ?? MonitorEntity(id: id, name: Monitors.lastName(of: id) ?? "That display", position: "",
+                ?? MonitorEntity(id: id, name: Monitors.lastName(of: id) ?? "That display", model: "", position: "",
                                  isVertical: false, isMain: false, isBuiltIn: false)
         }
     }
@@ -81,13 +87,6 @@ struct MonitorQuery: EnumerableEntityQuery {
 enum Monitors {
     private static let namesKey = "MonitorNames"
 
-    static func stableID(of id: CGDirectDisplayID) -> String {
-        guard let uuid = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue(),
-              let string = CFUUIDCreateString(nil, uuid) as String?
-        else { return "display-\(id)" }
-        return string
-    }
-
     /// An entity for each display the app knows, placed among every active display (including ones it
     /// can't control, so "left" means left on the desk as macOS has it). Mirrors count once.
     static func entities() -> [MonitorEntity] {
@@ -96,13 +95,14 @@ enum Monitors {
         let positions = DisplayPosition.positions(of: arranged.map(CGDisplayBounds))
         var names = UserDefaults.standard.dictionary(forKey: namesKey) as? [String: String] ?? [:]
         let entities = displays.map { display -> MonitorEntity in
-            let id = stableID(of: display.id)
-            names[id] = display.name
+            let id = display.uuid
+            names[id] = display.displayName
             let index = arranged.firstIndex(of: primary(of: display.id))
             let rotation = Int(CGDisplayRotation(display.id))
             return MonitorEntity(
                 id: id,
-                name: display.name,
+                name: display.displayName,
+                model: display.name,
                 position: index.flatMap { positions[$0] }.map(\.title) ?? "",
                 isVertical: rotation == 90 || rotation == 270,
                 isMain: CGDisplayIsMain(display.id) != 0,
@@ -114,12 +114,11 @@ enum Monitors {
     }
 
     static func display(for entity: MonitorEntity) -> DisplayModel? {
-        DisplayStore.shared.displays.first { stableID(of: $0.id) == entity.id }
+        DisplayStore.shared.displays.first { $0.uuid == entity.id }
     }
 
     static func entity(for display: DisplayModel) -> MonitorEntity? {
-        let id = stableID(of: display.id)
-        return entities().first { $0.id == id }
+        entities().first { $0.id == display.uuid }
     }
 
     static func lastName(of id: String) -> String? {

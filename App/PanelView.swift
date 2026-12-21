@@ -42,11 +42,12 @@ struct PanelView: View {
 
 private struct DisplaySection: View {
     @ObservedObject var display: DisplayModel
+    @ObservedObject private var names = DisplayNames.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
-                Text(display.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Text(display.displayName).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                 Spacer()
                 Text(subtitle).font(.system(size: 11)).foregroundStyle(.secondary)
             }
