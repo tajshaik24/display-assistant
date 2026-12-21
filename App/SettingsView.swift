@@ -49,10 +49,8 @@ struct SettingsView: View {
                     set: { updater.automaticallyDownloadsUpdates = $0 }
                 ))
                 .disabled(!updater.automaticallyChecksForUpdates)
-                LabeledContent("Version \(Self.version)") {
-                    Button("Check Now") { updater.checkForUpdates() }
-                        .disabled(!updater.canCheckForUpdates)
-                }
+                // Checking now is in the panel's menu, so this only says what's installed.
+                LabeledContent("Version", value: Self.version)
             }
         }
         .formStyle(.grouped)
