@@ -144,7 +144,7 @@ struct MonitorIntentTests {
         let entity = try await monitor()
         let id = entity.identifier.instanceIdentifier
         let model: String = try entity.model
-        // Settings stores names here; the app watches it, so writing it is the same as typing in Settings.
+        // The panel stores names here and the app watches it, so writing it is the same as renaming there.
         let defaults = try #require(UserDefaults(suiteName: "com.tajshaik.DisplayAssistant"))
         let before = defaults.dictionary(forKey: "DisplayNames")
         defer {

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Names people give their displays in Settings, keyed by the display's UUID so a name stays with its
+/// Names people give their displays from the panel, keyed by the display's UUID so a name stays with its
 /// monitor across reconnecting and sleep. The model name macOS reports stays `DisplayModel.name`: it is
 /// what matches a display to its sound output and to Control Center's sliders, so it never changes.
 @MainActor
@@ -25,13 +25,11 @@ final class DisplayNames: ObservableObject {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    /// What was typed for a display, spaces and all, so editing in Settings isn't fought by trimming.
-    func typedName(for uuid: String) -> String { names[uuid] ?? "" }
-
     /// Sets the name for a display; a blank name goes back to the model name.
     func setName(_ name: String, for uuid: String) {
         var updated = names
-        updated[uuid] = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : name
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        updated[uuid] = trimmed.isEmpty ? nil : trimmed
         guard updated != names else { return }
         names = updated
         UserDefaults.standard.set(updated, forKey: Self.key)

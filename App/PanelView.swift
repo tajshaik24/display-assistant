@@ -47,7 +47,7 @@ private struct DisplaySection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
-                Text(display.displayName).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                DisplayNameField(display: display)
                 Spacer()
                 Text(subtitle).font(.system(size: 11)).foregroundStyle(.secondary)
             }
@@ -96,6 +96,61 @@ private struct DisplaySection: View {
         }
         let hertz = display.screen?.maximumFramesPerSecond ?? Int(mode.refreshRate.rounded())
         return hertz > 0 ? "\(resolution) · \(hertz) Hz" : resolution
+    }
+}
+
+/// The display's name as the section heading. Clicking it edits the name in place, as in the Finder:
+/// Return or clicking away keeps it, Escape puts it back, and an empty name goes back to the model name.
+private struct DisplayNameField: View {
+    @ObservedObject var display: DisplayModel
+    @ObservedObject private var names = DisplayNames.shared
+    @State private var isEditing = false
+    @State private var draft = ""
+    @State private var isHovering = false
+    @FocusState private var isFocused: Bool
+
+    private let font = Font.system(size: 13, weight: .semibold)
+
+    var body: some View {
+        Group {
+            if isEditing {
+                TextField(display.name, text: $draft)
+                    .textFieldStyle(.plain)
+                    .font(font)
+                    .focused($isFocused)
+                    .onSubmit(save)
+                    .onExitCommand { isEditing = false }
+                    .onChange(of: isFocused) { _, focused in if !focused && isEditing { save() } }
+                    .onAppear { isFocused = true }
+            } else {
+                Text(display.displayName)
+                    .font(font)
+                    .lineLimit(1)
+                    .onTapGesture(perform: edit)
+                    .help("Rename")
+                    .contextMenu { Button("Rename", action: edit) }
+            }
+        }
+        // The same faint fill a menu item gets on hover, so the name reads as something to click.
+        .padding(.horizontal, 4)
+        .padding(.vertical, 1)
+        .background(
+            isEditing ? AnyShapeStyle(.background.opacity(0.6))
+                : isHovering ? AnyShapeStyle(.primary.opacity(0.08)) : AnyShapeStyle(.clear),
+            in: .rect(cornerRadius: 5)
+        )
+        .padding(.horizontal, -4)
+        .onHover { isHovering = $0 }
+    }
+
+    private func edit() {
+        draft = names.name(for: display.uuid) ?? ""
+        isEditing = true
+    }
+
+    private func save() {
+        names.setName(draft, for: display.uuid)
+        isEditing = false
     }
 }
 

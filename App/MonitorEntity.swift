@@ -21,7 +21,7 @@ struct MonitorEntity: AppEntity {
     @Property(title: "Name")
     var name: String
 
-    /// The model name macOS reports; the same as `name` unless the display was renamed in Settings.
+    /// The model name macOS reports; the same as `name` unless the display was renamed.
     @Property(title: "Model")
     var model: String
 

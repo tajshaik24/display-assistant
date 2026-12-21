@@ -135,7 +135,7 @@ final class DisplayModel: ObservableObject, Identifiable {
         return true
     }
 
-    /// The name given in Settings, or the model name.
+    /// The name given in the panel, or the model name.
     var displayName: String { DisplayNames.shared.name(for: uuid) ?? name }
 
     static func uuid(of id: CGDirectDisplayID) -> String {

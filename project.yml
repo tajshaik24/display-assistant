@@ -99,7 +99,7 @@ targets:
       path: IntentTests/IntentTests.entitlements
       properties:
         com.apple.security.app-sandbox: true
-        # Lets the rename test set a display's name in the app's settings, as Settings does.
+        # Lets the rename test set a display's name in the app's settings, as the panel does.
         com.apple.security.temporary-exception.shared-preference.read-write:
           - com.tajshaik.DisplayAssistant
 schemes:
