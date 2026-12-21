@@ -116,7 +116,7 @@ nav .links .pill:hover { color: var(--button-text); opacity: 0.85; }
 .menubar .active { background: rgba(255,255,255,0.22); border-radius: 5px; padding: 3px 6px; margin: 0 -6px; }
 .panel {
   position: absolute; top: 38px; right: 48px; width: 320px; padding: 6px;
-  border-radius: 20px; background: var(--panel);
+  border-radius: 22px; background: var(--panel);
   backdrop-filter: blur(40px) saturate(160%); -webkit-backdrop-filter: blur(40px) saturate(160%);
   box-shadow: 0 0 0 0.5px rgba(0,0,0,0.2), inset 0 0 0 1px var(--panel-edge), 0 20px 50px rgba(0,0,0,0.3);
   text-align: left; color: var(--text); font-size: 13px; letter-spacing: 0;
@@ -162,6 +162,9 @@ nav .links .pill:hover { color: var(--button-text); opacity: 0.85; }
 .hud .seg { height: 4px; background: rgba(255,255,255,0.3); }
 .hud .seg i { background: #fff; opacity: 1; }
 .scene .hint { position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; font-size: 13px; color: rgba(255,255,255,0.85); }
+@media (prefers-reduced-motion: reduce) {
+  .seg, .toggle .dot, .hud, .menubar, .button { transition: none !important; }
+}
 .scene .hint kbd { font: 12px/1 -apple-system, sans-serif; background: rgba(255,255,255,0.18); border-radius: 5px; padding: 3px 6px; }
 @media (max-width: 760px) {
   .scene { height: 500px; border-radius: 0; margin-left: -22px; margin-right: -22px; border-left: 0; border-right: 0; }
@@ -424,6 +427,33 @@ footer a { color: var(--secondary); }
 (() => {
   const SEGMENTS = 16;
   const state = { brightness: 0.62, volume: 0.4, muted: false };
+
+  // What the tracks draw. It follows `state` with a critically damped spring, so a click or an arrow key
+  // carries the fill to its new level without overshooting it (an overshoot would show a wrong level).
+  // While dragging, and with Reduce Motion on, it snaps to the pointer instead.
+  const SPRING = { stiffness: 420, damping: 2 * Math.sqrt(420) };
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const shown = { brightness: { x: 0.62, v: 0 }, volume: { x: 0.4, v: 0 } };
+  let hudKind = null, frame = null, last = 0;
+  function target(key) { return key === 'volume' && state.muted ? 0 : state[key]; }
+  function snap(key) { shown[key].x = target(key); shown[key].v = 0; }
+  function animate() {
+    if (reduceMotion.matches) { snap('brightness'); snap('volume'); paint(); return; }
+    if (!frame) { last = performance.now(); frame = requestAnimationFrame(step); }
+  }
+  function step(now) {
+    const dt = Math.min((now - last) / 1000, 1 / 30);
+    last = now;
+    let moving = false;
+    for (const key of ['brightness', 'volume']) {
+      const s = shown[key], goal = target(key);
+      s.v += (SPRING.stiffness * (goal - s.x) - SPRING.damping * s.v) * dt;
+      s.x += s.v * dt;
+      if (Math.abs(goal - s.x) < 0.0005 && Math.abs(s.v) < 0.005) snap(key); else moving = true;
+    }
+    paint();
+    frame = moving ? requestAnimationFrame(step) : null;
+  }
   const hud = document.getElementById('hud');
   const hudTrack = document.getElementById('hud-track');
   let hudTimer;
@@ -456,15 +486,20 @@ footer a { color: var(--secondary); }
       ? `<use href="#${value < 0.5 ? 'sun-min' : 'sun-max'}"/>`
       : volumeIcon(value, state.muted);
     document.getElementById('hud-icon').setAttribute('viewBox', '0 0 24 24');
+    hudKind = kind;
     paintTrack(hudTrack, value);
     hud.classList.add('show');
     clearTimeout(hudTimer);
     hudTimer = setTimeout(() => hud.classList.remove('show'), 1200);
   }
+  function paint() {
+    paintTrack(document.getElementById('b-track'), shown.brightness.x);
+    paintTrack(document.getElementById('v-track'), shown.volume.x);
+    if (hudKind) paintTrack(hudTrack, shown[hudKind].x);
+  }
   function render() {
-    const b = state.brightness, v = state.muted ? 0 : state.volume;
-    paintTrack(document.getElementById('b-track'), b);
-    paintTrack(document.getElementById('v-track'), v);
+    const b = state.brightness;
+    animate();
     document.getElementById('b-val').textContent = Math.round(b * 100) + '%';
     document.getElementById('v-val').textContent = state.muted ? 'Muted' : Math.round(state.volume * 100) + '%';
     document.getElementById('b-icon').innerHTML = `<use href="#${b < 0.5 ? 'sun-min' : 'sun-max'}"/>`;
@@ -477,20 +512,26 @@ footer a { color: var(--secondary); }
     const set = (value) => {
       state[key] = Math.min(Math.max(value, 0), 1);
       if (key === 'volume') state.muted = false;
+      if (el.classList.contains('dragging')) snap(key);
+      showHud(key, shown[key].x);
       render();
-      showHud(key, state[key]);
     };
     const fromEvent = (e) => {
       const r = el.getBoundingClientRect();
       set((e.clientX - r.left) / r.width);
     };
+    // The first press glides to where it landed; once the pointer moves, the fill sticks to it.
     el.addEventListener('pointerdown', (e) => {
       el.setPointerCapture(e.pointerId);
+      fromEvent(e);
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!el.hasPointerCapture(e.pointerId)) return;
       el.classList.add('dragging');
       fromEvent(e);
     });
-    el.addEventListener('pointermove', (e) => { if (el.hasPointerCapture(e.pointerId)) fromEvent(e); });
     el.addEventListener('pointerup', () => el.classList.remove('dragging'));
+    el.addEventListener('pointercancel', () => el.classList.remove('dragging'));
     el.addEventListener('keydown', (e) => {
       const step = e.altKey && e.shiftKey ? 1 / 64 : 1 / 16;
       if (e.key === 'ArrowRight' || e.key === 'ArrowUp') { set(state[key] + step); e.preventDefault(); }
@@ -517,10 +558,12 @@ footer a { color: var(--secondary); }
   bindToggle('sync');
   document.getElementById('mute').addEventListener('click', () => {
     state.muted = !state.muted;
+    showHud('volume', shown.volume.x);
     render();
-    showHud('volume', state.muted ? 0 : state.volume);
   });
+  snap('brightness'); snap('volume');
   render();
+  paint();
 
   // Show the current version next to the download button.
   fetch('https://api.github.com/repos/tajshaik24/display-assistant/releases/latest')
