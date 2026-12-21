@@ -49,8 +49,6 @@ struct SettingsView: View {
                     set: { updater.automaticallyDownloadsUpdates = $0 }
                 ))
                 .disabled(!updater.automaticallyChecksForUpdates)
-                // Checking now is in the panel's menu, so this only says what's installed.
-                LabeledContent("Version", value: Self.version)
             }
         }
         .formStyle(.grouped)
@@ -60,8 +58,6 @@ struct SettingsView: View {
             replacesSound = ControlCenterLayout.isSoundReplaced
         }
     }
-
-    private static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
 
     private func setLaunchesAtLogin(_ enabled: Bool) {
         guard enabled != (LoginItem.isEnabled || LoginItem.needsApproval) else { return }
