@@ -5,7 +5,7 @@ set -euo pipefail
 # Usage: ./build-app.sh [release|debug] [--identity IDENTITY] [--install] [--notarize] [--notes FILE] [--keychain-profile NAME]
 #
 # Code signing: Auto-detects a "Developer ID Application" identity (what releases use), falling back to
-# "Apple Development", so the Accessibility permission survives rebuilds and Sparkle updates.
+# "Apple Development", so the Accessibility permission survives rebuilds and updates.
 # Use --identity to override (e.g. --identity "-" for ad-hoc, or a specific identity name).
 # Use --install to copy the built app to /Applications/ and relaunch it.
 #
@@ -16,13 +16,16 @@ set -euo pipefail
 # (keyID, issuerID, and the key at ~/.appstoreconnect/private_keys/AuthKey_<keyID>.p8).
 # Alternatively pass --keychain-profile NAME to use a profile made with `xcrun notarytool store-credentials`.
 #
-# Updates (Sparkle): a notarized build also writes build/appcast.xml, with the zip signed by the
-# Sparkle EdDSA key in the login keychain (account "display-assistant"; public key in project.yml).
+# Updates: the app updates itself with the AppUpdater package from the latest GitHub release, which must
+# carry build/DisplayAssistant.zip (the notarized app; the name never changes) and a tag vX.Y.Z equal to
+# the app's version. The release notes are the release body.
+# A notarized build also writes build/DisplayAssistant.dmg (signed, notarized and stapled) for the
+# website's download button, which links to releases/latest/download/DisplayAssistant.dmg.
+#
+# TRANSITION (remove after the first release built with AppUpdater has been out for a while): copies
+# before that one only know Sparkle, so the first release that has AppUpdater must ALSO carry the
+# signed appcast.xml and the versioned DisplayAssistant-X.Y.Z.zip it points at, exactly as before.
 # --notes FILE puts that Markdown file in the appcast as the release notes Sparkle shows.
-# It also writes build/DisplayAssistant.dmg (signed, notarized and stapled) for the website's download
-# button, which links to releases/latest/download/DisplayAssistant.dmg, so the name never changes.
-# Attach the zip, appcast.xml and the dmg to the GitHub release; the app reads the appcast from the
-# latest release.
 #
 # Requires Xcode and XcodeGen (brew install xcodegen). The app has an app extension,
 # so it is built with xcodebuild rather than Swift Package Manager alone.
@@ -127,8 +130,8 @@ fi
 
 # A unique, increasing build number for every build. The system caches the extension's
 # Control Center controls per version, so without this, added or changed controls never show up.
-# To the second: Sparkle compares build numbers, so a local build made in the same minute as a
-# release would otherwise tie with it, and the release would never be offered.
+# To the second: Sparkle compares build numbers (only the transition release's appcast does now), so a
+# local build made in the same minute as a release would otherwise tie with it.
 BUILD_NUMBER="${BUILD_NUMBER:-$(date +%Y%m%d%H%M%S)}"
 
 # --- Build ---
@@ -144,20 +147,6 @@ APP_BUNDLE="$OUTPUT_DIR/Build/Products/$CONFIGURATION/$APP_NAME.app"
 if [[ ! -d "$APP_BUNDLE" ]]; then
     echo "Error: could not find built app at $APP_BUNDLE"
     exit 1
-fi
-if [[ "$SIGN_IDENTITY" == "Developer ID Application" ]]; then
-    # Xcode signs Sparkle.framework but not the helpers inside it, which keep Sparkle's ad-hoc
-    # signatures; notarization needs every executable signed with Developer ID and a timestamp,
-    # and local builds get the same treatment so they match releases exactly.
-    # Inside out, as Sparkle's documentation describes, then the app again to seal the new framework.
-    SPARKLE="$APP_BUNDLE/Contents/Frameworks/Sparkle.framework"
-    SIGN=(codesign --force --sign "Developer ID Application" --options runtime --timestamp)
-    "${SIGN[@]}" "$SPARKLE/Versions/B/XPCServices/Installer.xpc"
-    "${SIGN[@]}" --preserve-metadata=entitlements "$SPARKLE/Versions/B/XPCServices/Downloader.xpc"
-    "${SIGN[@]}" "$SPARKLE/Versions/B/Autoupdate"
-    "${SIGN[@]}" "$SPARKLE/Versions/B/Updater.app"
-    "${SIGN[@]}" "$SPARKLE"
-    "${SIGN[@]}" --preserve-metadata=entitlements "$APP_BUNDLE"
 fi
 codesign --verify --deep --strict "$APP_BUNDLE"
 
@@ -206,10 +195,13 @@ if [[ "$NOTARIZE" == true ]]; then
     rm -f "$NOTARY_ZIP"
     ditto -c -k --keepParent "$APP_BUNDLE" "$NOTARY_ZIP"
 
-    # --- Appcast for Sparkle ---
-    # Sparkle's sign_update tool, from the release matching the resolved package.
-    SPARKLE_VERSION=$(python3 -c 'import json,sys; print(next(p["state"]["version"] for p in json.load(open(sys.argv[1]))["pins"] if p["identity"] == "sparkle"))' \
-        DisplayAssistant.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved)
+    # The zip AppUpdater downloads: the same bytes under a name that never changes.
+    cp "$NOTARY_ZIP" "$OUTPUT_DIR/DisplayAssistant.zip"
+
+    # --- TRANSITION: appcast for Sparkle (remove after the transition release; see the header) ---
+    # Sparkle's sign_update tool. The app no longer links Sparkle, so the version is pinned here
+    # (the one the last Sparkle releases were built with).
+    SPARKLE_VERSION=2.10.1
     SPARKLE_TOOLS="$OUTPUT_DIR/sparkle-$SPARKLE_VERSION"
     if [[ ! -x "$SPARKLE_TOOLS/bin/sign_update" ]]; then
         echo "Downloading Sparkle $SPARKLE_VERSION tools..."
@@ -253,10 +245,12 @@ APPCAST
     "$SCRIPT_DIR/scripts/make-dmg.sh" "$APP_BUNDLE" "$OUTPUT_DIR/DisplayAssistant.dmg" "${DMG_ARGS[@]}"
 
     echo ""
-    echo "Notarized & stapled. Attach all three to the GitHub release v$VERSION:"
+    echo "Notarized & stapled. Create the GitHub release v$VERSION (notes as its body) with:"
+    echo "  $OUTPUT_DIR/DisplayAssistant.zip        (what AppUpdater downloads)"
+    echo "  $OUTPUT_DIR/DisplayAssistant.dmg        (the website's download)"
+    echo "Transition release only (copies still on Sparkle), also:"
     echo "  $NOTARY_ZIP"
     echo "  $OUTPUT_DIR/appcast.xml"
-    echo "  $OUTPUT_DIR/DisplayAssistant.dmg"
     echo ""
 fi
 

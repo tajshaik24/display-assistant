@@ -1,4 +1,5 @@
 import SwiftUI
+import AppUpdater
 
 @main
 struct DisplayAssistantApp: App {
@@ -53,7 +54,7 @@ final class Services {
         store = .shared
         keyboard = KeyboardController(store: store)
         LoginItem.enableOnFirstLaunch()
-        _ = Updater.shared
+        AppUpdater.startForApp()
         ControlCenterOverlay.shared.start()
         AppVolumeMixer.shared.start()
         ControlCenterLayout.start()

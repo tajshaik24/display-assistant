@@ -1,4 +1,5 @@
 import SwiftUI
+import AppUpdater
 
 /// The slider panel, laid out like the system's own menu bar panels (Sound, Wi-Fi): Control Center
 /// modules per display, then plain menu items.
@@ -200,13 +201,13 @@ private struct MenuFooter: View {
     }
 }
 
-/// "Check for Updates…", which hands over to Sparkle's update window.
+/// "Check for Updates…", which hands over to the update window ("Restart to Update to X" once one is downloaded).
 private struct UpdateMenuItem: View {
-    @ObservedObject var updater: Updater
+    @ObservedObject var updater: AppUpdater
 
     var body: some View {
-        MenuItem(title: "Check for Updates…") { updater.checkForUpdates() }
-            .disabled(!updater.canCheckForUpdates)
+        MenuItem(title: updater.menuTitle) { updater.performMenuAction() }
+            .disabled(!updater.isMenuItemEnabled)
     }
 }
 

@@ -1,10 +1,11 @@
 import SwiftUI
+import AppUpdater
 
 /// The app's Settings window, laid out as System Settings is: grouped sections with short labels, and a
 /// footer only where a setting does something its label can't say. Opened from **Settings…** in the panel, or ⌘, while the app is in front.
 struct SettingsView: View {
     @ObservedObject var keyboard: KeyboardController
-    @ObservedObject var updater: Updater
+    @ObservedObject var updater: AppUpdater
 
     @State private var launchesAtLogin = LoginItem.isEnabled
     @AppStorage(DisplayAssistantApp.soundMenuKey) private var showsSoundMenu = false
@@ -40,15 +41,9 @@ struct SettingsView: View {
             }
 
             Section("Updates") {
-                Toggle("Check for updates automatically", isOn: Binding(
-                    get: { updater.automaticallyChecksForUpdates },
-                    set: { updater.automaticallyChecksForUpdates = $0 }
-                ))
-                Toggle("Download and install updates automatically", isOn: Binding(
-                    get: { updater.automaticallyDownloadsUpdates },
-                    set: { updater.automaticallyDownloadsUpdates = $0 }
-                ))
-                .disabled(!updater.automaticallyChecksForUpdates)
+                Toggle("Check for updates automatically", isOn: $updater.automaticallyChecks)
+                Toggle("Download and install updates automatically", isOn: $updater.automaticallyInstalls)
+                    .disabled(!updater.automaticallyChecks)
             }
         }
         .formStyle(.grouped)

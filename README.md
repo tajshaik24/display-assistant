@@ -129,8 +129,30 @@ Launch at Login switches itself on.
 
 ### Updates
 
-Updates come through [Sparkle](https://sparkle-project.org). Choose **Check for Updates…** in the panel
-to check now; the app also checks once a day and shows Sparkle's update window when a release is out.
+Display Assistant updates itself with [app-updater](https://github.com/tajshaik24/app-updater), whose update
+window is modeled on [Sparkle](https://sparkle-project.org)'s. Choose **Check for Updates…** in the panel to
+check now; the app also checks once a day and shows the update window when a release is out. Each update is
+checked against GitHub's checksum and must be signed by the same developer as the installed copy.
+**Settings → Updates** turns the daily check and automatic installs on or off.
+
+### Releasing
+
+Bump `MARKETING_VERSION` in `project.yml` (the tag must be `v` plus that version), then:
+
+```bash
+./build-app.sh release --notarize --notes notes.md
+gh release create vX.Y.Z build/DisplayAssistant.zip build/DisplayAssistant.dmg --notes-file notes.md --title "Display Assistant X.Y.Z"
+```
+
+The updater downloads the release asset named `DisplayAssistant.zip` (the website downloads
+`DisplayAssistant.dmg`); the release notes are the release body.
+
+**Transition release (the first one built with app-updater).** Copies already installed only know Sparkle, so
+the first release without it must also carry what Sparkle reads: attach `build/appcast.xml` and
+`build/DisplayAssistant-X.Y.Z.zip` too (`build-app.sh` still writes both, signed with the EdDSA key in the
+login keychain, account `display-assistant`). Installed copies then update through Sparkle one last time and
+every update after that goes through app-updater. Once the transition release has been out long enough, delete
+the appcast block in `build-app.sh` (marked *TRANSITION*) and this paragraph.
 
 ## Development
 
