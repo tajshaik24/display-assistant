@@ -8,14 +8,14 @@ packages:
     path: DisplayKit
   AppUpdater:
     url: https://github.com/tajshaik24/app-updater
-    exactVersion: 1.0.1
+    exactVersion: 1.0.2
 settings:
   base:
     DEVELOPMENT_TEAM: LDUCPMFSMH
     CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: Apple Development
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.21"
+    MARKETING_VERSION: "1.22"
     CURRENT_PROJECT_VERSION: "1"
     ENABLE_HARDENED_RUNTIME: YES
 targets:
