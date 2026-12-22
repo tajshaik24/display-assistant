@@ -157,19 +157,15 @@ checked against GitHub's checksum and must be signed by the same developer as th
 Bump `MARKETING_VERSION` in `project.yml` (the tag must be `v` plus that version), then:
 
 ```bash
-./build-app.sh release --notarize --notes notes.md
+./build-app.sh release --notarize
 gh release create vX.Y.Z build/DisplayAssistant.zip build/DisplayAssistant.dmg --notes-file notes.md --title "Display Assistant X.Y.Z"
 ```
 
 The updater downloads the release asset named `DisplayAssistant.zip` (the website downloads
 `DisplayAssistant.dmg`); the release notes are the release body.
 
-**Transition release (the first one built with app-updater).** Copies already installed only know Sparkle, so
-the first release without it must also carry what Sparkle reads: attach `build/appcast.xml` and
-`build/DisplayAssistant-X.Y.Z.zip` too (`build-app.sh` still writes both, signed with the EdDSA key in the
-login keychain, account `display-assistant`). Installed copies then update through Sparkle one last time and
-every update after that goes through app-updater. Once the transition release has been out long enough, delete
-the appcast block in `build-app.sh` and `SUPublicEDKey` in `project.yml` (both marked *TRANSITION*) and this paragraph.
+Also attach 1.19's `appcast.xml`, unchanged (`gh release download v1.19 -p appcast.xml`). Copies older than
+1.19 look for it on the latest release; it takes them to 1.19, which updates itself from there.
 
 ## Development
 

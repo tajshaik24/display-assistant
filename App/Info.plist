@@ -26,7 +26,5 @@
 	<true/>
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>Display Assistant turns individual apps up and down by playing their sound back at the level you choose. Nothing is recorded.</string>
-	<key>SUPublicEDKey</key>
-	<string>w3V+YhqlqzvkkvsPZPOzK9YABmtlQGY67h/oYJ4Ok5Q=</string>
 </dict>
 </plist>

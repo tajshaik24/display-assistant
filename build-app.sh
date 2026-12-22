@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Build "Display Assistant.app" (the app plus its Control Center extension).
-# Usage: ./build-app.sh [release|debug] [--identity IDENTITY] [--install] [--notarize] [--notes FILE] [--keychain-profile NAME]
+# Usage: ./build-app.sh [release|debug] [--identity IDENTITY] [--install] [--notarize] [--keychain-profile NAME]
 #
 # Code signing: Auto-detects a "Developer ID Application" identity (what releases use), falling back to
 # "Apple Development", so the Accessibility permission survives rebuilds and updates.
@@ -22,11 +22,6 @@ set -euo pipefail
 # A notarized build also writes build/DisplayAssistant.dmg (signed, notarized and stapled) for the
 # website's download button, which links to releases/latest/download/DisplayAssistant.dmg.
 #
-# TRANSITION (remove after the first release built with AppUpdater has been out for a while): copies
-# before that one only know Sparkle, so the first release that has AppUpdater must ALSO carry the
-# signed appcast.xml and the versioned DisplayAssistant-X.Y.Z.zip it points at, exactly as before.
-# --notes FILE puts that Markdown file in the appcast as the release notes Sparkle shows.
-#
 # Requires Xcode and XcodeGen (brew install xcodegen). The app has an app extension,
 # so it is built with xcodebuild rather than Swift Package Manager alone.
 
@@ -35,7 +30,6 @@ SIGN_IDENTITY=""
 INSTALL=false
 NOTARIZE=false
 KEYCHAIN_PROFILE=""
-NOTES_FILE=""
 
 # Parse optional flags
 [[ $# -gt 0 && "$1" != --* ]] && shift
@@ -53,10 +47,6 @@ while [[ $# -gt 0 ]]; do
         --notarize)
             NOTARIZE=true
             shift
-            ;;
-        --notes)
-            NOTES_FILE="${2:-}"
-            shift 2
             ;;
         --keychain-profile)
             KEYCHAIN_PROFILE="${2:-}"
@@ -94,7 +84,7 @@ fi
 SIGN_SETTINGS=()
 if [[ -z "$SIGN_IDENTITY" ]]; then
     # Prefer Developer ID, the identity releases use: macOS ties the Accessibility permission to the
-    # signature, so a local build signed differently from the updates Sparkle installs would make it
+    # signature, so a local build signed differently from the updates the app installs would make it
     # ask for Accessibility again every time one replaced the other.
     # `|| true` so set -e doesn't abort when grep finds nothing.
     DETECTED=$(security find-identity -v -p codesigning 2>/dev/null | grep "Developer ID Application" | head -1 | awk '{print $2}' || true)
@@ -130,8 +120,6 @@ fi
 
 # A unique, increasing build number for every build. The system caches the extension's
 # Control Center controls per version, so without this, added or changed controls never show up.
-# To the second: Sparkle compares build numbers (only the transition release's appcast does now), so a
-# local build made in the same minute as a release would otherwise tie with it.
 BUILD_NUMBER="${BUILD_NUMBER:-$(date +%Y%m%d%H%M%S)}"
 
 # --- Build ---
@@ -159,7 +147,8 @@ echo ""
 # Runs before --install so the installed copy is stapled.
 if [[ "$NOTARIZE" == true ]]; then
     VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP_BUNDLE/Contents/Info.plist")
-    NOTARY_ZIP="$OUTPUT_DIR/DisplayAssistant-$VERSION.zip"
+    # The zip AppUpdater downloads. Its name never changes.
+    NOTARY_ZIP="$OUTPUT_DIR/DisplayAssistant.zip"
     if [[ -n "$KEYCHAIN_PROFILE" ]]; then
         NOTARY_AUTH=(--keychain-profile "$KEYCHAIN_PROFILE")
     else
@@ -195,50 +184,6 @@ if [[ "$NOTARIZE" == true ]]; then
     rm -f "$NOTARY_ZIP"
     ditto -c -k --keepParent "$APP_BUNDLE" "$NOTARY_ZIP"
 
-    # The zip AppUpdater downloads: the same bytes under a name that never changes.
-    cp "$NOTARY_ZIP" "$OUTPUT_DIR/DisplayAssistant.zip"
-
-    # --- TRANSITION: appcast for Sparkle (remove after the transition release; see the header) ---
-    # Sparkle's sign_update tool. The app no longer links Sparkle, so the version is pinned here
-    # (the one the last Sparkle releases were built with).
-    SPARKLE_VERSION=2.10.1
-    SPARKLE_TOOLS="$OUTPUT_DIR/sparkle-$SPARKLE_VERSION"
-    if [[ ! -x "$SPARKLE_TOOLS/bin/sign_update" ]]; then
-        echo "Downloading Sparkle $SPARKLE_VERSION tools..."
-        mkdir -p "$SPARKLE_TOOLS"
-        curl -fsSL "https://github.com/sparkle-project/Sparkle/releases/download/$SPARKLE_VERSION/Sparkle-$SPARKLE_VERSION.tar.xz" \
-            | tar -xJ -C "$SPARKLE_TOOLS" bin
-    fi
-    # Prints: sparkle:edSignature="..." length="..."
-    SIGNATURE=$("$SPARKLE_TOOLS/bin/sign_update" --account display-assistant "$NOTARY_ZIP")
-    BUILD_VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP_BUNDLE/Contents/Info.plist")
-    MIN_SYSTEM=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$APP_BUNDLE/Contents/Info.plist")
-    RELEASE_URL="https://github.com/tajshaik24/display-assistant/releases"
-    NOTES=""
-    if [[ -n "$NOTES_FILE" ]]; then
-        NOTES=$(cat "$NOTES_FILE")
-    else
-        echo "Warning: no --notes FILE, so Sparkle's update window will show no release notes."
-    fi
-    cat > "$OUTPUT_DIR/appcast.xml" <<APPCAST
-<?xml version="1.0" encoding="utf-8"?>
-<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
-  <channel>
-    <title>Display Assistant</title>
-    <item>
-      <title>Display Assistant $VERSION</title>
-      <pubDate>$(LC_ALL=C date -u "+%a, %d %b %Y %H:%M:%S +0000")</pubDate>
-      <sparkle:version>$BUILD_VERSION</sparkle:version>
-      <sparkle:shortVersionString>$VERSION</sparkle:shortVersionString>
-      <sparkle:minimumSystemVersion>$MIN_SYSTEM</sparkle:minimumSystemVersion>
-      <sparkle:fullReleaseNotesLink>$RELEASE_URL/tag/v$VERSION</sparkle:fullReleaseNotesLink>
-      <description sparkle:format="markdown"><![CDATA[$NOTES]]></description>
-      <enclosure url="$RELEASE_URL/download/v$VERSION/DisplayAssistant-$VERSION.zip" type="application/octet-stream" $SIGNATURE />
-    </item>
-  </channel>
-</rss>
-APPCAST
-
     # --- Disk image for the website ---
     DMG_ARGS=(--notarize)
     [[ -n "$KEYCHAIN_PROFILE" ]] && DMG_ARGS+=(--keychain-profile "$KEYCHAIN_PROFILE")
@@ -248,9 +193,6 @@ APPCAST
     echo "Notarized & stapled. Create the GitHub release v$VERSION (notes as its body) with:"
     echo "  $OUTPUT_DIR/DisplayAssistant.zip        (what AppUpdater downloads)"
     echo "  $OUTPUT_DIR/DisplayAssistant.dmg        (the website's download)"
-    echo "Transition release only (copies still on Sparkle), also:"
-    echo "  $NOTARY_ZIP"
-    echo "  $OUTPUT_DIR/appcast.xml"
     echo ""
 fi
 

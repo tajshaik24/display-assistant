@@ -41,10 +41,6 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSUIElement: true
         LSApplicationCategoryType: public.app-category.utilities
-        # TRANSITION: Sparkle is gone, but installed copies update to this release through Sparkle, which may
-        # refuse an update whose bundle drops the EdDSA key it was checked with. Inert otherwise; remove
-        # together with the appcast block in build-app.sh.
-        SUPublicEDKey: w3V+YhqlqzvkkvsPZPOzK9YABmtlQGY67h/oYJ4Ok5Q=
         # Per-app volume captures an app's sound to play it back quieter; macOS asks with this text.
         NSAudioCaptureUsageDescription: Display Assistant turns individual apps up and down by playing their sound back at the level you choose. Nothing is recorded.
     entitlements:
