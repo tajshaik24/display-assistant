@@ -15,6 +15,8 @@ with your Apple displays:
   macOS volume indicator, a mute button and an **HDR** toggle, plus a **Settings** window.
 - **Sync Brightness** — all displays move together, so the monitor follows your MacBook's
   auto-brightness and brightness keys (see [Brightness sync](#brightness-sync)).
+- **Time of day** — monitors dim around sunset and brighten around sunrise, at levels learned from
+  the brightness you set (see [Time of day](#time-of-day)).
 - **Keyboard keys** — brightness (`F1`/`F2`), mute (`F10`) and volume (`F11`/`F12`) act on the
   display under the pointer, with `⌥⇧` for fine steps (see [Keyboard](#keyboard)).
 - **Control Center** — Control Center's own Display and Sound sliders work for the monitor, and
@@ -113,6 +115,21 @@ any display's brightness — from the panel, the keyboard, Control Center, Short
 - Apple displays are read through the private DisplayServices framework, off the main thread, and
   checked every 1.5 s while sync is on; the monitor is only sent a DDC command when its own 0–100
   value actually changes.
+
+## Time of day
+
+**Settings → Brightness → Adjust brightness for time of day** moves each monitor between a day and a
+night brightness, fading over 45 minutes around sunrise and sunset.
+
+- The levels are learned: brightness set in the app, with the keys, or from Control Center or Shortcuts
+  during the day becomes the day level, and at night the night level. Until both are known, the missing
+  one is guessed from the other. Each monitor has its own, and separate ones for HDR.
+- A change made during a fade ends it, and holds until the next one.
+- Sunrise and sunset are worked out for the main city of the Mac's time zone, so no location access is needed.
+- Displays macOS controls itself are left to macOS. While Sync Brightness matches monitors to one of them,
+  the time of day is paused.
+- Changes made with a monitor's own buttons aren't learned, and last until the next fade or until the
+  monitor wakes or reconnects.
 
 ## Install
 

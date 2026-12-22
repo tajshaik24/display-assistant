@@ -35,7 +35,7 @@ struct DisplayAssistantApp: App {
         .menuBarExtraStyle(.window)
 
         Settings {
-            SettingsView(keyboard: services.keyboard, updater: .shared)
+            SettingsView(store: services.store, keyboard: services.keyboard, updater: .shared)
         }
         .windowResizability(.contentSize)
     }

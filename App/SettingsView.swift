@@ -4,6 +4,7 @@ import AppUpdater
 /// The app's Settings window, laid out as System Settings is: grouped sections with short labels, and a
 /// footer only where a setting does something its label can't say. Opened from **Settings…** in the panel, or ⌘, while the app is in front.
 struct SettingsView: View {
+    @ObservedObject var store: DisplayStore
     @ObservedObject var keyboard: KeyboardController
     @ObservedObject var updater: AppUpdater
 
@@ -18,6 +19,18 @@ struct SettingsView: View {
                 Toggle("Open at login", isOn: $launchesAtLogin)
                     .onChange(of: launchesAtLogin) { _, enabled in setLaunchesAtLogin(enabled) }
                 Toggle("Show volume for each app in the menu bar", isOn: $showsSoundMenu)
+            }
+
+            Section {
+                Toggle("Adjust brightness for time of day", isOn: $store.followsTimeOfDay)
+            } header: {
+                Text("Brightness")
+            } footer: {
+                if store.followsTimeOfDay, let display = store.syncedAppleDisplay {
+                    Text("Paused while Sync Brightness matches your monitors to \(display.displayName).")
+                } else {
+                    Text("Monitors dim around sunset and brighten around sunrise. The brightness you set by day or by night is remembered for next time.")
+                }
             }
 
             Section {

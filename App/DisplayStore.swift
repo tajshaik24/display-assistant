@@ -19,6 +19,15 @@ final class DisplayStore: ObservableObject {
             updateNativePolling()
             // The leader isn't polled while sync is off, so read its current brightness before matching to it.
             syncLeader()?.refreshNativeBrightness { [weak self] in self?.alignSync() }
+            // Sync may have just taken the monitors over from the time of day, or handed them back.
+            timeOfDay.reapply()
+        }
+    }
+    /// When on, monitors move between a day and a night brightness around sunrise and sunset.
+    @Published var followsTimeOfDay = UserDefaults.standard.bool(forKey: DisplayStore.timeOfDayKey) {
+        didSet {
+            UserDefaults.standard.set(followsTimeOfDay, forKey: Self.timeOfDayKey)
+            followsTimeOfDay ? timeOfDay.start() : timeOfDay.stop()
         }
     }
 
@@ -26,8 +35,13 @@ final class DisplayStore: ObservableObject {
     private var refreshTask: Task<Void, Never>?
     private var nativePoll: Timer?
     private var avServiceObserver: AnyObject?
+    private lazy var timeOfDay = TimeOfDayBrightness { [weak self] in
+        guard let self, self.syncedAppleDisplay == nil else { return [] }
+        return self.commandTargets(for: .brightness)
+    }
 
     private static let syncKey = "syncBrightness"
+    private static let timeOfDayKey = "timeOfDayBrightness"
     private static let nativePollInterval: TimeInterval = 1.5
 
     private init() {
@@ -41,6 +55,12 @@ final class DisplayStore: ObservableObject {
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.scheduleRefresh() }
         }
+        // The time of day may have moved on while the monitors slept, with the Mac itself awake.
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                if self?.followsTimeOfDay == true { self?.scheduleRefresh() }
+            }
+        }
         // A monitor can re-link (after it wakes, say) with neither of the above, leaving its DDC channel dead.
         avServiceObserver = DisplayDiscovery.observeAVServices { [weak self] in
             MainActor.assumeIsolated { self?.scheduleRefresh() }
@@ -51,6 +71,7 @@ final class DisplayStore: ObservableObject {
                 if let command { self?.perform(command) }
             }
         }
+        if followsTimeOfDay { timeOfDay.start() }
     }
 
     /// Sync needs at least two displays with brightness.
@@ -135,7 +156,15 @@ final class DisplayStore: ObservableObject {
     /// Brings every display to the leader's brightness, when sync is switched on or displays connect.
     private func alignSync() {
         guard isSyncEnabled, let leader = syncLeader() else { return }
-        brightnessChanged(on: leader, to: leader.value(.brightness))
+        matchOthers(to: leader, leader.value(.brightness))
+    }
+
+    /// The Apple display the others follow while sync is on. Its light sensor knows better than the clock,
+    /// so the time of day leaves brightness alone meanwhile.
+    var syncedAppleDisplay: DisplayModel? {
+        guard isSyncEnabled, canSync else { return nil }
+        let apple = displays.filter { $0.supports(.brightness) && !$0.controlsDirectly(.brightness) }
+        return apple.first(where: \.isBuiltIn) ?? apple.first
     }
 
     /// The display the others are matched to when sync starts: the Apple display when there is one,
@@ -145,10 +174,19 @@ final class DisplayStore: ObservableObject {
         return synced.first(where: \.isBuiltIn) ?? synced.first(where: \.isNative) ?? synced.first
     }
 
-    private func brightnessChanged(on display: DisplayModel, to new: Double) {
+    private func brightnessChanged(on display: DisplayModel, to new: Double, source: DisplayModel.ChangeSource) {
+        if source == .user, syncedAppleDisplay == nil {
+            // Synced displays all move, so they all learn it.
+            let changed = isSyncEnabled ? displays : [display]
+            timeOfDay.learn(new, on: changed.filter { $0.controlsDirectly(.brightness) })
+        }
+        matchOthers(to: display, new)
+    }
+
+    private func matchOthers(to display: DisplayModel, _ new: Double) {
         guard isSyncEnabled else { return }
         for other in displays where other !== display && other.supports(.brightness) {
-            other.set(.brightness, to: new, notify: false)
+            other.set(.brightness, to: new, source: .sync)
         }
     }
 
@@ -199,7 +237,9 @@ final class DisplayStore: ObservableObject {
             let model = DisplayModel(discovered)
             model.onMuteChange = { [weak self] in self?.publishMuteState() }
             model.onLoad = { [weak self] in self?.publishControllable() }
-            model.onBrightnessChange = { [weak self] display, new in self?.brightnessChanged(on: display, to: new) }
+            model.onBrightnessChange = { [weak self] display, new, source in
+                self?.brightnessChanged(on: display, to: new, source: source)
+            }
             return model
         }
         publishControllable()
@@ -209,6 +249,7 @@ final class DisplayStore: ObservableObject {
         displays = candidates.filter(\.isControllable)
         isLoading = candidates.contains { !$0.isLoaded }
         alignSync()
+        timeOfDay.reapply()
         updateNativePolling()
         publishMuteState()
     }

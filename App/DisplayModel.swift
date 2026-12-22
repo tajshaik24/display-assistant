@@ -16,6 +16,17 @@ final class DisplayModel: ObservableObject, Identifiable {
         }
     }
 
+    /// Where a brightness change came from.
+    enum ChangeSource {
+        /// Someone, through the app: the panel, the keys, Control Center, Shortcuts.
+        case user
+        /// Sync, matching this display to another.
+        case sync
+        case timeOfDay
+        /// Read back from the display: its own buttons, or macOS.
+        case external
+    }
+
     let id: CGDirectDisplayID
     /// The model name macOS reports. It matches the display to its sound output and to Control Center, so
     /// it never changes; what people see is `displayName`.
@@ -39,8 +50,8 @@ final class DisplayModel: ObservableObject, Identifiable {
     /// Called each time the display has been queried, whether or not it answered.
     var onLoad: (() -> Void)?
     /// Called with the new brightness when it changes for any reason other than sync itself: the user,
-    /// a command, or (for native displays) macOS.
-    var onBrightnessChange: ((DisplayModel, Double) -> Void)?
+    /// a command, the time of day, or (for native displays) macOS.
+    var onBrightnessChange: ((DisplayModel, Double, ChangeSource) -> Void)?
 
     /// False for displays that answer neither way; those are left alone.
     var isControllable: Bool { !values.isEmpty }
@@ -153,8 +164,8 @@ final class DisplayModel: ObservableObject, Identifiable {
 
     func value(_ control: Control) -> Double { values[control] ?? 0 }
 
-    /// - Parameter notify: false when sync is applying another display's change, so it doesn't echo back.
-    func set(_ control: Control, to newValue: Double, notify: Bool = true) {
+    /// - Parameter source: `.sync` changes aren't reported to `onBrightnessChange`, so they don't echo back.
+    func set(_ control: Control, to newValue: Double, source: ChangeSource = .user) {
         guard supports(control) else { return }
         let old = value(control)
         let new = min(1, max(0, newValue))
@@ -164,7 +175,7 @@ final class DisplayModel: ObservableObject, Identifiable {
 
         // Like macOS, touching the volume brings sound back.
         if control == .volume, isMuted, new > 0 { setMuted(false) }
-        if control == .brightness, notify, new != old { onBrightnessChange?(self, new) }
+        if control == .brightness, source != .sync, new != old { onBrightnessChange?(self, new, source) }
     }
 
     func step(_ control: Control, by delta: Double) {
@@ -227,7 +238,7 @@ final class DisplayModel: ObservableObject, Identifiable {
                     let old = self.value(.brightness)
                     if abs(current - old) > Self.nativeChangeThreshold {
                         self.values[.brightness] = current
-                        self.onBrightnessChange?(self, current)
+                        self.onBrightnessChange?(self, current, .external)
                     }
                 }
                 let waiters = self.nativeReadWaiters
@@ -316,7 +327,7 @@ final class DisplayModel: ObservableObject, Identifiable {
             }
             let new = Double(result.current) / Double(result.max)
             values[control] = new
-            if control == .brightness, old != nil { onBrightnessChange?(self, new) }
+            if control == .brightness, old != nil { onBrightnessChange?(self, new, .external) }
         }
     }
 
