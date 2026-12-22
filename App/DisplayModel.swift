@@ -38,6 +38,9 @@ final class DisplayModel: ObservableObject, Identifiable {
     /// monitors while HDR is on. Brightness then goes through macOS; a third-party monitor's volume
     /// still goes over DDC.
     let isNative: Bool
+    /// Whether the display is one of macOS's own (built-in, Apple's, an LG UltraFine), whose brightness is left
+    /// to macOS. macOS also controls any other monitor's brightness, but only while HDR is on.
+    private let isManagedByMacOS: Bool
 
     @Published private(set) var values: [Control: Double] = [:]
     @Published private(set) var isMuted = false
@@ -120,6 +123,7 @@ final class DisplayModel: ObservableObject, Identifiable {
         isNative = display.hasNativeBrightness
         supportsHDR = discovered.supportsHDR
         isHDREnabled = discovered.isHDREnabled
+        isManagedByMacOS = display.hasNativeBrightness && (display.ddc == nil || !discovered.isHDREnabled)
         writer = display.ddc.map { DDCWriter(ddc: $0, label: "DisplayAssistant.ddc.\(display.id)") }
         if isNative { values[.brightness] = discovered.nativeBrightness }
         if writer != nil {
@@ -132,7 +136,7 @@ final class DisplayModel: ObservableObject, Identifiable {
     /// Whether the app drives `control` itself, rather than leaving it (and its keys) to macOS. macOS
     /// handles brightness keys only for its own displays, so a third-party monitor in HDR still needs the app.
     func controlsDirectly(_ control: Control) -> Bool {
-        supports(control) && !(control == .brightness && isNative && writer == nil)
+        supports(control) && !(control == .brightness && isManagedByMacOS)
     }
 
     /// Switching makes macOS reconfigure the display, after which the store rediscovers it.
