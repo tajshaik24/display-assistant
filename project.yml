@@ -8,7 +8,7 @@ packages:
     path: DisplayKit
   AppUpdater:
     url: https://github.com/tajshaik24/app-updater
-    exactVersion: 1.0.2
+    exactVersion: 1.1.0
 settings:
   base:
     DEVELOPMENT_TEAM: LDUCPMFSMH
