@@ -66,8 +66,12 @@ final class TimeOfDayBrightness {
         guard timer != nil else { return }
         for display in displays {
             let key = Self.key(for: display)
-            levels[key, default: DayLevels()].learn(level, at: Date(), daylight: daylight)
-            applied[key] = level
+            let now = Date()
+            var new = levels[key] ?? DayLevels()
+            new.learn(level, at: now, daylight: daylight)
+            levels[key] = new
+            // Not `level`: one set below the minimum would be raised back within a minute.
+            applied[key] = new.level(at: now, daylight: daylight)
         }
         save()
     }

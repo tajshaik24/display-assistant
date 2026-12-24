@@ -29,7 +29,7 @@ struct SettingsView: View {
                 if store.followsTimeOfDay, let display = store.syncedAppleDisplay {
                     Text("Paused while Sync Brightness matches your monitors to \(display.displayName).")
                 } else {
-                    Text("Monitors dim around sunset and brighten around sunrise. The brightness you set by day or by night is remembered for next time.")
+                    Text("Monitors dim around sunset, to no less than 20%, and brighten around sunrise. The brightness you set by day or by night is remembered for next time.")
                 }
             }
 

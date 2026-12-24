@@ -100,21 +100,59 @@ struct DayLevelsTests {
         }
     }
 
-    @Test func changeDuringFadeHoldsUntilNextFade() {
+    @Test func fadeCarriesOnFromChangeDuringIt() {
         var levels = learned()
         levels.learn(0.6, at: sunset, daylight: newYork)
-        #expect(levels.level(at: night, daylight: newYork) == 0.6)
-        // Sunrise sets off from the held level, and the learned ones are untouched.
-        #expect(isClose(levels.level(at: sunrise, daylight: newYork), 0.7, within: 0.03))
+        #expect(isClose(levels.level(at: sunset, daylight: newYork), 0.6))
+        let later = levels.level(at: sunset.addingTimeInterval(600), daylight: newYork)
+        #expect(later < 0.6 && later > 0.2)
+        // It still gets to the night level, and the learned levels are untouched.
+        #expect(isClose(levels.level(at: night, daylight: newYork), 0.2))
         #expect(isClose(levels.level(at: nextNoon, daylight: newYork), 0.8))
         #expect(isClose(levels.level(at: nextNight, daylight: newYork), 0.2))
     }
 
-    @Test func changeAfterHoldIsLearned() {
+    @Test func changeEarlyInFadeReplacesGuessedDay() {
+        var levels = DayLevels()
+        levels.start(from: 0.3, at: night.addingTimeInterval(-86400), daylight: newYork)
+        levels.learn(0.77, at: sunset.addingTimeInterval(-600), daylight: newYork)
+        #expect(isClose(levels.level(at: night, daylight: newYork), 0.3))
+        #expect(isClose(levels.level(at: nextNoon, daylight: newYork), 0.77))
+    }
+
+    @Test func changeLateInFadeReplacesGuessedNight() {
+        var levels = DayLevels()
+        levels.start(from: 0.8, at: noon, daylight: newYork)
+        levels.learn(0.3, at: sunset.addingTimeInterval(600), daylight: newYork)
+        #expect(isClose(levels.level(at: night, daylight: newYork), 0.3))
+        #expect(isClose(levels.level(at: nextNoon, daylight: newYork), 0.8))
+    }
+
+    @Test func changeAfterFadeIsLearned() {
         var levels = learned()
         levels.learn(0.6, at: sunset, daylight: newYork)
         levels.learn(0.3, at: night, daylight: newYork)
         #expect(isClose(levels.level(at: nextNight, daylight: newYork), 0.3))
+    }
+
+    @Test func neverDimsBelowMinimum() {
+        var levels = DayLevels()
+        levels.learn(0.8, at: noon, daylight: newYork)
+        levels.learn(0.1375, at: night, daylight: newYork)
+        #expect(levels.level(at: night, daylight: newYork) == DayLevels.minimum)
+        #expect(isClose(levels.level(at: nextNoon, daylight: newYork), 0.8))
+
+        // A guessed night level too.
+        var dimDay = DayLevels()
+        dimDay.learn(0.25, at: noon, daylight: newYork)
+        #expect(dimDay.level(at: night, daylight: newYork) == DayLevels.minimum)
+
+        // And the rest of a fade from a change made during it.
+        levels.learn(0.05, at: sunset.addingTimeInterval(86400), daylight: newYork)
+        for minute in 0...60 {
+            let time = sunset.addingTimeInterval(86400 + Double(minute) * 60)
+            #expect(levels.level(at: time, daylight: newYork) == DayLevels.minimum)
+        }
     }
 
     @Test func survivesEncoding() throws {

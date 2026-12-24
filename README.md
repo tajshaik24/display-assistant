@@ -124,7 +124,10 @@ night brightness, fading over 45 minutes around sunrise and sunset.
 - The levels are learned: brightness set in the app, with the keys, or from Control Center or Shortcuts
   during the day becomes the day level, and at night the night level. Until both are known, the missing
   one is guessed from the other. Each monitor has its own, and separate ones for HDR.
-- A change made during a fade ends it, and holds until the next one.
+- It never dims a monitor below 20%. A lower brightness can still be set by hand, and lasts until the next fade
+  or until the monitor wakes or reconnects.
+- After a change made during a fade, the fade carries on from there. The change is only remembered in place of
+  a guessed level: the day's before the sun crosses the horizon at sunset, the night's after, and the reverse at sunrise.
 - Sunrise and sunset are worked out for the main city of the Mac's time zone, so no location access is needed.
 - Displays macOS controls itself are left to macOS. While Sync Brightness matches monitors to one of them,
   the time of day is paused.
