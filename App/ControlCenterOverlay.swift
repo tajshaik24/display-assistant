@@ -662,7 +662,16 @@ private final class SliderOverlay {
     private let state: OverlayState
     private var shownFrame: CGRect?
 
-    private lazy var panel: NSPanel = {
+    private var panel: NSPanel { window.panel }
+
+    private lazy var window: FreshPanel = {
+        let view = FirstMouseHostingView(rootView: OverlayRow(state: state))
+        // The app sizes the panel to the row; SwiftUI sizing it too loops until AppKit gives up.
+        view.sizingOptions = []
+        return FreshPanel(content: view, make: Self.makePanel)
+    }()
+
+    private static func makePanel() -> NSPanel {
         let panel = OverlayPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -671,12 +680,8 @@ private final class SliderOverlay {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.hidesOnDeactivate = false
         panel.becomesKeyOnlyIfNeeded = true
-        let view = FirstMouseHostingView(rootView: OverlayRow(state: state))
-        // The app sizes the panel to the row; SwiftUI sizing it too loops until AppKit gives up.
-        view.sizingOptions = []
-        panel.contentView = view
         return panel
-    }()
+    }
 
     init(control: DisplayModel.Control) {
         state = OverlayState(control: control)
@@ -711,7 +716,7 @@ private final class SliderOverlay {
             }
             return
         }
-        guard !panel.isVisible else { return }
+        guard !window.isVisible else { return }
         // Fades in, as Control Center's own content does when a module finishes expanding.
         panel.alphaValue = 0
         panel.orderFrontRegardless()
@@ -725,7 +730,7 @@ private final class SliderOverlay {
 
     /// Fades out in place as Control Center closes, as the Sound module does.
     func fadeOut() {
-        guard panel.isVisible, fadingSince == nil else { return }
+        guard window.isVisible, fadingSince == nil else { return }
         fadingSince = .now
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.2
@@ -749,7 +754,7 @@ private final class SliderOverlay {
     /// Fades out with Control Center's grid, as another module expands or this one moves: the grid stays
     /// a moment, then goes over about a fifth of a second (measured from screen recordings).
     func fadeAway() {
-        guard panel.isVisible, !isFadingAway, fadingSince == nil else { return }
+        guard window.isVisible, !isFadingAway, fadingSince == nil else { return }
         isFadingAway = true
         NSAnimationContext.runAnimationGroup { context in
             context.duration = ModuleOverlay.gridFade
@@ -759,7 +764,7 @@ private final class SliderOverlay {
             MainActor.assumeIsolated {
                 guard self.isFadingAway else { return }
                 self.isFadingAway = false
-                self.panel.orderOut(nil)
+                self.window.dismiss()
                 self.shownFrame = nil
             }
         }
@@ -768,8 +773,8 @@ private final class SliderOverlay {
     func hide() {
         fadingSince = nil
         isFadingAway = false
-        guard panel.isVisible else { return }
-        panel.orderOut(nil)
+        guard window.isVisible else { return }
+        window.dismiss()
         shownFrame = nil
     }
 

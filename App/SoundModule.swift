@@ -9,7 +9,19 @@ import SwiftUI
 final class ModuleOverlay {
     private var shownFrame: CGRect?
 
-    private lazy var panel: NSPanel = {
+    private var panel: NSPanel { window.panel }
+
+    private lazy var window: FreshPanel = {
+        let view = ModuleHostingView(rootView: SoundModuleView(
+            outputs: .shared, store: .shared, hover: hover, expand: { ControlCenterOverlay.shared.expandSound() }
+        ))
+        view.hover = hover
+        // The app sizes the panel to the tile; SwiftUI sizing it too loops until AppKit gives up.
+        view.sizingOptions = []
+        return FreshPanel(content: view, make: Self.makePanel)
+    }()
+
+    private static func makePanel() -> NSPanel {
         let panel = ModulePanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -18,21 +30,14 @@ final class ModuleOverlay {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.hidesOnDeactivate = false
         panel.becomesKeyOnlyIfNeeded = true
-        let view = ModuleHostingView(rootView: SoundModuleView(
-            outputs: .shared, store: .shared, hover: hover, expand: { ControlCenterOverlay.shared.expandSound() }
-        ))
-        view.hover = hover
-        // The app sizes the panel to the tile; SwiftUI sizing it too loops until AppKit gives up.
-        view.sizingOptions = []
-        panel.contentView = view
         return panel
-    }()
+    }
 
     private let hover = HoverState()
 
-    /// Builds the window and its view now, so showing it later is immediate.
+    /// Builds the view now, so showing it later is immediate.
     func prepare() {
-        _ = panel.contentView?.fittingSize
+        window.prepare()
     }
 
     /// Whether the module is meant to be on screen; fades run toward this, so one never undoes another.
@@ -45,7 +50,7 @@ final class ModuleOverlay {
         guard !isShown else { return }
         isShown = true
         SoundOutputs.shared.start()
-        if !panel.isVisible {
+        if !window.isVisible {
             panel.alphaValue = 0
             panel.orderFrontRegardless()
         }
@@ -61,7 +66,7 @@ final class ModuleOverlay {
         hover.isHovering = false
         animateAlpha(to: 0, over: 0.2) { [weak self] in
             guard let self, !self.isShown else { return }
-            self.panel.orderOut(nil)
+            self.window.dismiss()
         }
     }
 
@@ -76,10 +81,10 @@ final class ModuleOverlay {
         hover.isHovering = false
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.gridHold) { [weak self] in
             MainActor.assumeIsolated {
-                guard let self, !self.isShown else { return }
+                guard let self, !self.isShown, self.window.isVisible else { return }
                 self.animateAlpha(to: 0, over: Self.gridFade, curve: .init(name: .easeInEaseOut)) { [weak self] in
                     guard let self, !self.isShown else { return }
-                    self.panel.orderOut(nil)
+                    self.window.dismiss()
                 }
             }
         }
@@ -91,8 +96,7 @@ final class ModuleOverlay {
     func hide() {
         isShown = false
         hover.isHovering = false
-        panel.alphaValue = 0
-        panel.orderOut(nil)
+        window.dismiss()
     }
 
     private func animateAlpha(to alpha: CGFloat, over duration: TimeInterval, curve: CAMediaTimingFunction? = nil,

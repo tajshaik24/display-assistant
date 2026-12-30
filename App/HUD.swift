@@ -16,9 +16,9 @@ final class HUD {
     private static let rightInset: CGFloat = 13.5
     private static let topInset: CGFloat = 6
 
-    private lazy var panel: NSPanel = {
+    private lazy var window = FreshPanel(content: NSHostingView(rootView: HUDView(state: state))) {
         let panel = NSPanel(
-            contentRect: CGRect(origin: .zero, size: Self.size),
+            contentRect: CGRect(origin: .zero, size: HUD.size),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -30,14 +30,14 @@ final class HUD {
         panel.ignoresMouseEvents = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.alphaValue = 0
-        panel.contentView = NSHostingView(rootView: HUDView(state: state))
         return panel
-    }()
+    }
 
     func show(_ control: DisplayModel.Control, for display: DisplayModel) {
         state.control = control
         state.display = display
 
+        let panel = window.panel
         if let screen = display.screen ?? NSScreen.main {
             panel.setFrameOrigin(CGPoint(
                 x: screen.frame.maxX - Self.size.width - Self.rightInset,
@@ -56,11 +56,11 @@ final class HUD {
             guard !Task.isCancelled, let self else { return }
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.35
-                self.panel.animator().alphaValue = 0
+                self.window.panel.animator().alphaValue = 0
             } completionHandler: { [weak self] in
                 MainActor.assumeIsolated {
-                    guard let self, self.panel.alphaValue == 0 else { return }
-                    self.panel.orderOut(nil)
+                    guard let self, self.window.panel.alphaValue == 0 else { return }
+                    self.window.dismiss()
                 }
             }
         }

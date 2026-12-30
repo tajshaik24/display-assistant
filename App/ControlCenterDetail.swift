@@ -16,7 +16,16 @@ final class ControlCenterDetail {
 
     private var monitors: [Any] = []
 
-    private lazy var panel: NSPanel = {
+    private var panel: NSPanel { window.panel }
+
+    private lazy var window: FreshPanel = {
+        let view = DetailHostingView(rootView: DetailView())
+        // The app sizes and animates the panel itself; SwiftUI sizing it too loops until AppKit gives up.
+        view.sizingOptions = []
+        return FreshPanel(content: view, make: Self.makePanel)
+    }()
+
+    private static func makePanel() -> NSPanel {
         let panel = DetailPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -25,14 +34,10 @@ final class ControlCenterDetail {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.hidesOnDeactivate = false
         panel.becomesKeyOnlyIfNeeded = true
-        let view = DetailHostingView(rootView: DetailView())
-        // The app sizes and animates the panel itself; SwiftUI sizing it too loops until AppKit gives up.
-        view.sizingOptions = []
-        panel.contentView = view
         return panel
-    }()
+    }
 
-    var isShown: Bool { panel.isVisible }
+    var isShown: Bool { window.isVisible }
 
     /// Expands from the module, as Apple's do: it grows out of the module's place and rises to the top of
     /// the grid as the grid fades, a little wider than the module (measured from screen recordings).
@@ -82,7 +87,7 @@ final class ControlCenterDetail {
 
     /// The content grew or shrank, as when an app's outputs are listed: the view follows, keeping its top.
     fileprivate func fit(height: CGFloat) {
-        guard panel.isVisible, panel.alphaValue > 0, let target, height > 0, abs(target.height - height) > 0.5 else { return }
+        guard window.isVisible, panel.alphaValue > 0, let target, height > 0, abs(target.height - height) > 0.5 else { return }
         let fitted = CGRect(x: target.minX, y: target.maxY - height, width: target.width, height: height)
         self.target = fitted
         NSAnimationContext.runAnimationGroup { context in
@@ -93,7 +98,7 @@ final class ControlCenterDetail {
     }
 
     func hide() {
-        guard panel.isVisible else { return }
+        guard window.isVisible else { return }
         target = nil
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []
@@ -105,7 +110,7 @@ final class ControlCenterDetail {
         } completionHandler: {
             MainActor.assumeIsolated {
                 guard self.panel.alphaValue == 0 else { return }
-                self.panel.orderOut(nil)
+                self.window.dismiss()
             }
         }
     }
@@ -196,7 +201,7 @@ final class ControlCenterDetail {
         monitors = []
         if let clicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, self.panel.isVisible, !self.panel.frame.contains(NSEvent.mouseLocation) else { return }
+                guard let self, self.window.isVisible, !self.panel.frame.contains(NSEvent.mouseLocation) else { return }
                 self.hide()
             }
         }) { monitors.append(clicks) }
