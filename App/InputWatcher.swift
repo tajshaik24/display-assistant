@@ -15,12 +15,15 @@ final class InputWatcher {
 
     private let handler: (Input) -> Void
     private var tap: CFMachPort?
+    /// Whether the tap should be on. Switching it off is itself reported, just like macOS cutting it off.
+    private var isWanted = false
 
     init(handler: @escaping (Input) -> Void) {
         self.handler = handler
     }
 
     func start() {
+        isWanted = true
         if let tap {
             CGEvent.tapEnable(tap: tap, enable: true)
             return
@@ -50,6 +53,7 @@ final class InputWatcher {
     }
 
     func stop() {
+        isWanted = false
         if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
     }
 
@@ -58,7 +62,7 @@ final class InputWatcher {
     private func handle(type: CGEventType, event: CGEvent) {
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
-            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+            if isWanted, let tap { CGEvent.tapEnable(tap: tap, enable: true) }
         case .keyDown:
             handler(.key(keyCode: event.getIntegerValueField(.keyboardEventKeycode)))
         default:
